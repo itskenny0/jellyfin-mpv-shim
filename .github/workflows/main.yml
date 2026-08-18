@@ -6,6 +6,17 @@ on:
       - master
       - main
       - working
+  workflow_dispatch:
+
+# One build per ref, newest wins. Every artifact here is named after the
+# version rather than the commit, so two runs in flight are two answers to
+# the same question -- and pushes arrive in bursts (Weblate lands several
+# translation commits at a time), which would otherwise queue four Windows
+# builds deep for a result nobody wants.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-win64:
     runs-on: windows-latest
@@ -88,12 +99,15 @@ jobs:
     - name: Artifact Rename
       run: |
         ./artifacts.sh standard
+        ./artifacts.sh portable win64
       shell: bash
     - name: Archive production artifacts
       uses: actions/upload-artifact@v7
       with:
         name: windows
-        path: ${{ github.workspace }}/publish/Installer/*.exe
+        path: |
+          ${{ github.workspace }}/publish/Installer/*.exe
+          ${{ github.workspace }}/publish/Portable/*.zip
   build-win64-legacy:
     runs-on: windows-latest
     steps:
@@ -162,12 +176,15 @@ jobs:
     - name: Artifact Rename
       run: |
         ./artifacts.sh legacy64
+        ./artifacts.sh portable legacy64
       shell: bash
     - name: Archive production artifacts
       uses: actions/upload-artifact@v7
       with:
         name: windows-legacy64
-        path: ${{ github.workspace }}/publish/Installer/*.exe
+        path: |
+          ${{ github.workspace }}/publish/Installer/*.exe
+          ${{ github.workspace }}/publish/Portable/*.zip
   build-win-arm64:
     # Native ARM64. Deliberately shaped differently from the x86 jobs above,
     # because this image is not the same machine wearing a different CPU:
@@ -267,12 +284,15 @@ jobs:
     - name: Artifact Rename
       run: |
         ./artifacts.sh arm64
+        ./artifacts.sh portable arm64
       shell: bash
     - name: Archive production artifacts
       uses: actions/upload-artifact@v7
       with:
         name: windows-arm64
-        path: ${{ github.workspace }}/publish/Installer/*.exe
+        path: |
+          ${{ github.workspace }}/publish/Installer/*.exe
+          ${{ github.workspace }}/publish/Portable/*.zip
   build-win32-legacy:
     runs-on: windows-latest
     steps:
@@ -341,12 +361,15 @@ jobs:
     - name: Artifact Rename
       run: |
         ./artifacts.sh legacy
+        ./artifacts.sh portable legacy32
       shell: bash
     - name: Archive production artifacts
       uses: actions/upload-artifact@v7
       with:
         name: windows-legacy32
-        path: ${{ github.workspace }}/publish/InstallerLegacy/*.exe
+        path: |
+          ${{ github.workspace }}/publish/InstallerLegacy/*.exe
+          ${{ github.workspace }}/publish/Portable/*.zip
   build-flatpak:
     strategy:
       fail-fast: false
@@ -396,3 +419,82 @@ jobs:
       with:
         name: flatpak-${{ matrix.arch }}
         path: ${{ github.workspace }}/publish/Flatpak/*.flatpak
+  release:
+    # Every push to the default branch becomes a GitHub pre-release. The tag
+    # carries the run number and the commit as well as the version, because
+    # CLIENT_VERSION sits still for weeks at a time and a tag cannot be
+    # reused -- and because the artifact names inside are versioned only, so
+    # the tag is the only thing telling two builds of 3.0.0pre13 apart.
+    #
+    # Pre-release, permanently: these are builds of whatever just landed on a
+    # fork, and GitHub's "Latest" badge is a claim about a release somebody
+    # decided to make.
+    needs:
+      - build-win64
+      - build-win64-legacy
+      - build-win-arm64
+      - build-win32-legacy
+      - build-flatpak
+    # Not on `main`/`working`, which build but do not publish. A `needs` job
+    # is skipped when anything it waits on fails, so a release is never
+    # published missing a platform -- an absent ARM64 installer reads as "the
+    # ARM64 build was dropped", not as "one leg was red". To ship whatever
+    # passed instead, add `if: always()` and let the collect step below fail
+    # on an empty download.
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    permissions:
+      # The repository default for GITHUB_TOKEN is read-only. Asking here
+      # rather than flipping that setting keeps every other job in this
+      # workflow -- all of which run third-party build tooling -- holding a
+      # token that cannot write to the repository.
+      contents: write
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v7
+    - name: Collect artifacts
+      # No `name:`, so this takes every artifact the build jobs uploaded,
+      # each under its own directory. The file names already carry the
+      # platform, so the tree is flattened again below.
+      uses: actions/download-artifact@v7
+      with:
+        path: artifacts
+    - name: Publish release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        version=$(grep '^CLIENT_VERSION' jellyfin_mpv_shim/constants.py | cut -d '"' -f 2)
+        short=$(git rev-parse --short HEAD)
+        tag="v${version}-build.${{ github.run_number }}-${short}"
+
+        mapfile -t files < <(find artifacts -type f | sort)
+        if [ "${#files[@]}" -eq 0 ]
+        then
+            echo "No artifacts were downloaded; refusing to publish an empty release." >&2
+            exit 1
+        fi
+        printf 'attaching %s\n' "${files[@]}"
+
+        # Read with git rather than interpolated from the event payload: a
+        # ${{ }} substitution of a commit message is executed as shell.
+        subject=$(git log -1 --pretty=%s)
+
+        {
+            echo "Automated build of \`${short}\` from this fork. **Not an official Jellyfin MPV Shim release** -- for those, see [the upstream releases](https://github.com/jellyfin/jellyfin-mpv-shim/releases)."
+            echo
+            echo "> ${subject}"
+            echo
+            echo "Version \`${version}\`, from [run ${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})."
+            echo
+            echo "**Windows** — \`installer.exe\` installs to Program Files; \`portable_*.zip\` unzips and runs with no installation, and its \`jellyfin-mpv-shim-portable.cmd\` keeps settings in the folder rather than in \`%APPDATA%\`. Take the plain x64 build unless the machine is ARM (\`ARM64\`), 32-bit (\`LEGACY32\`), or has a CPU without AVX2 (\`LEGACY64\`)."
+            echo
+            echo "**Linux** — \`flatpak install --user <file>\`."
+        } > notes.md
+
+        gh release create "$tag" \
+            --target "${{ github.sha }}" \
+            --title "${version} build ${{ github.run_number }} (${short})" \
+            --notes-file notes.md \
+            --prerelease \
+            "${files[@]}"
