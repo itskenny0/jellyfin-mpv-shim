@@ -476,8 +476,12 @@ jobs:
         fi
         printf 'attaching %s\n' "${files[@]}"
 
-        # Read with git rather than interpolated from the event payload: a
-        # ${{ }} substitution of a commit message is executed as shell.
+        # Read with git rather than interpolated from the event payload:
+        # a workflow expression holding a commit message is pasted into this
+        # script before bash sees it, so the message would run as shell.
+        # (Note also that GitHub parses every expression in this file,
+        # including ones inside a run block that only a shell will ever
+        # read -- an empty pair here fails the whole workflow to parse.)
         subject=$(git log -1 --pretty=%s)
 
         {
