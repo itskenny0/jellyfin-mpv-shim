@@ -419,6 +419,98 @@ jobs:
       with:
         name: flatpak-${{ matrix.arch }}
         path: ${{ github.workspace }}/publish/Flatpak/*.flatpak
+  build-appimage:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - arch: x86_64
+          runner: ubuntu-24.04
+        - arch: aarch64
+          runner: ubuntu-24.04-arm
+    # Deliberately the oldest runner image, not the newest: an AppImage
+    # carries its own libraries but not glibc, so whatever it is built
+    # against becomes the oldest distribution it will start on. 24.04 is
+    # glibc 2.39.
+    runs-on: ${{ matrix.runner }}
+    # Not the six hour default: everything here is minutes, so a job still
+    # running after this is stuck rather than slow -- and until it is killed
+    # the release job waits behind it.
+    timeout-minutes: 60
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v7
+    - name: Install dependencies
+      run: |
+        # The long half of this list is mpv's build dependencies -- see
+        # tools/build_mpv.sh for why the AppImage builds its own libmpv
+        # rather than bundling 24.04's.
+        packages=(gettext desktop-file-utils patchelf fonts-dejavu-core
+          meson ninja-build pkg-config build-essential
+          libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
+          libswresample-dev libavfilter-dev libavdevice-dev
+          libass-dev libplacebo-dev libx11-dev libxext-dev libxrandr-dev
+          libxinerama-dev libxpresent-dev libxss-dev libxv-dev
+          libxkbcommon-dev libwayland-dev wayland-protocols libdrm-dev
+          libgbm-dev libegl1-mesa-dev libgl1-mesa-dev libpulse-dev
+          libpipewire-0.3-dev libjack-jackd2-dev libasound2-dev libva-dev
+          libvdpau-dev libbluray-dev libdvdnav-dev libcdio-paranoia-dev
+          libuchardet-dev libzimg-dev liblua5.2-dev libarchive-dev
+          liblcms2-dev libjpeg-dev libvulkan-dev libshaderc-dev libsdl2-dev)
+        ./tools/ci_apt_install.sh "${packages[@]}"
+    - name: Cache libmpv
+      uses: actions/cache@v6
+      with:
+        # The version is read out of the Flatpak manifest, so that is what
+        # the key has to move with.
+        path: ${{ github.workspace }}/build/mpv/prefix
+        key: mpv-${{ matrix.arch }}-${{ hashFiles('flatpak/*.json') }}
+    - name: Prepare package data
+      run: |
+        ./gen_pkg.sh --skip-build
+    - name: Build libmpv
+      run: |
+        ./tools/build_mpv.sh
+    - name: Main Build
+      run: |
+        ./tools/build_appimage.sh
+    - name: Archive production artifacts
+      uses: actions/upload-artifact@v7
+      with:
+        name: appimage-${{ matrix.arch }}
+        path: ${{ github.workspace }}/publish/AppImage/*.AppImage
+  build-deb:
+    # One job and one file: the package is Architecture: all, because
+    # everything in it is Python source and the two compiled things it needs
+    # -- Pillow and libmpv -- are the distribution's.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v7
+    - name: Install dependencies
+      run: |
+        ./tools/ci_apt_install.sh gettext
+    - name: Prepare package data
+      run: |
+        ./gen_pkg.sh --skip-build
+    - name: Main Build
+      run: |
+        ./tools/build_deb.sh
+    - name: Install it
+      # Installing it here is what checks the dependency list: apt resolves
+      # every name in it against a real archive, and the run afterwards is
+      # the app importing Pillow, requests and libmpv from the packages the
+      # control file asked for rather than from a build tree.
+      run: |
+        sudo apt-get install -y ./publish/Deb/*.deb
+        jellyfin-mpv-shim --help > /dev/null
+        dpkg-query -W -f='${Package} ${Version} ${Status}\n' jellyfin-mpv-shim
+    - name: Archive production artifacts
+      uses: actions/upload-artifact@v7
+      with:
+        name: deb
+        path: ${{ github.workspace }}/publish/Deb/*.deb
   release:
     # Every push to the default branch becomes a GitHub pre-release. The tag
     # carries the run number and the commit as well as the version, because
@@ -434,6 +526,8 @@ jobs:
       - build-win-arm64
       - build-win32-legacy
       - build-flatpak
+      - build-appimage
+      - build-deb
     # Not on `main`/`working`, which build but do not publish. A `needs` job
     # is skipped when anything it waits on fails, so a release is never
     # published missing a platform -- an absent ARM64 installer reads as "the
@@ -492,7 +586,7 @@ jobs:
             echo
             echo "**Windows** — \`installer.exe\` installs to Program Files; \`portable_*.zip\` unzips and runs with no installation, and its \`jellyfin-mpv-shim-portable.cmd\` keeps settings in the folder rather than in \`%APPDATA%\`. Take the plain x64 build unless the machine is ARM (\`ARM64\`), 32-bit (\`LEGACY32\`), or has a CPU without AVX2 (\`LEGACY64\`)."
             echo
-            echo "**Linux** — \`flatpak install --user <file>\`."
+            echo "**Linux** — the \`.deb\` is for Debian 12+ and Ubuntu 24.04+ (\`sudo apt install ./<file>.deb\`, one file for both amd64 and arm64). The \`.AppImage\` needs no installation and carries its own mpv and Python; \`chmod +x\` it and run it, on glibc 2.39 or newer (Ubuntu 24.04+, Debian 13+, Fedora 40+) and with no libfuse2 to install first. Or \`flatpak install --user <file>\`."
         } > notes.md
 
         # --latest, rather than left to gh's guess: it decides by comparing
