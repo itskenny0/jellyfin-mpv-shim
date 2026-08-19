@@ -426,9 +426,8 @@ jobs:
     # reused -- and because the artifact names inside are versioned only, so
     # the tag is the only thing telling two builds of 3.0.0pre13 apart.
     #
-    # Pre-release, permanently: these are builds of whatever just landed on a
-    # fork, and GitHub's "Latest" badge is a claim about a release somebody
-    # decided to make.
+    # Published as a normal release, not a pre-release, so it carries the
+    # "Latest" badge and is what /releases/latest resolves to.
     needs:
       - build-win64
       - build-win64-legacy
@@ -496,9 +495,13 @@ jobs:
             echo "**Linux** — \`flatpak install --user <file>\`."
         } > notes.md
 
+        # --latest, rather than left to gh's guess: it decides by comparing
+        # tag names, and these tags are not plain semver -- a build number
+        # and a commit ride on the end -- so the newest build is not
+        # reliably the one it would pick.
         gh release create "$tag" \
             --target "${{ github.sha }}" \
             --title "${version} build ${{ github.run_number }} (${short})" \
             --notes-file notes.md \
-            --prerelease \
+            --latest \
             "${files[@]}"
