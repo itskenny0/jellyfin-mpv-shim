@@ -36,6 +36,20 @@ class SettingsBase:
 
         def _seed_auto_download_server(self) -> None: ...
 
+    def _note_w(self, size):
+        """Wrap width for an explanatory note on a settings page.
+
+        Settings notes used to wrap to the whole column, which on a wide
+        window is ~200 characters per line under a control 340px wide -- the
+        note stopped looking like it belonged to the setting above it. See
+        chrome.PROSE_CH for why the cap is a measure and not a pixel width.
+        """
+        from ..components import chrome
+
+        avail = chrome.body_width((size[0] if size else 0),
+                                  self.CONTENT_PAD)
+        return chrome.prose_w("caption", avail)
+
     def _config(self):
         if self._config_obj is not None:
             return self._config_obj
@@ -43,7 +57,18 @@ class SettingsBase:
         return cfg
     def _set_setting(self, key, value):
         cfg = self._config()
+        restarts = getattr(cfg, "RESTART_REQUIRED", ())
+        # Read before the write, and compared AFTER it, so the comparison is
+        # between two coerced values. Re-submitting a text field with the
+        # same contents in it is not a change, and raising the restart
+        # banner for one would train people to ignore it.
+        before = cfg.get_settings().get(key) if key in restarts else None
         ok = cfg.set_setting(key, value)
+        if ok and key in restarts:
+            if cfg.get_settings().get(key) != before:
+                note = getattr(self, "note_restart_needed", None)
+                if note is not None:
+                    note(key)
         self.set_status((_("Saved: %s") if ok else _("Invalid value: %s"))
                         % key)
         # getattr: _config_obj may be a stand-in without the table, and a

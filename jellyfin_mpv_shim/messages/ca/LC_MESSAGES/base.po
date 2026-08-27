@@ -6,8 +6,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-08-11 22:40-0400\n"
-"PO-Revision-Date: 2026-08-21 10:46+0000\n"
+"POT-Creation-Date: 2026-08-22 23:24-0400\n"
+"PO-Revision-Date: 2026-08-25 10:41+0000\n"
 "Last-Translator: Gargotaire <gargots@gmail.com>\n"
 "Language-Team: Catalan <https://translate.jellyfin.org/projects/jellyfin/"
 "jellyfin-mpv-shim/ca/>\n"
@@ -291,8 +291,8 @@ msgstr "Canvia el perfil de reproducció de vídeo"
 
 #: jellyfin_mpv_shim/menu.py jellyfin_mpv_shim/mpvtk_browser/hud.py
 #: jellyfin_mpv_shim/osc_bridge.py
-msgid "Quit and Mark Unwatched"
-msgstr "Tanca i marca com a no vist"
+msgid "Quit and Mark Unplayed"
+msgstr "Surt i marca com a no reproduït"
 
 #: jellyfin_mpv_shim/menu.py jellyfin_mpv_shim/mpvtk_browser/hud.py
 #: jellyfin_mpv_shim/osc_bridge.py
@@ -587,6 +587,14 @@ msgstr "Cua"
 #: jellyfin_mpv_shim/svp_integration.py
 msgid "Retry"
 msgstr "Torna-hi"
+
+#: jellyfin_mpv_shim/mpvtk_browser/app.py
+msgid ""
+"Could not restart automatically — quit and start the app again to apply your "
+"changes."
+msgstr ""
+"No s'ha pogut reiniciar automàticament — tanqueu l'aplicació i torneu-la a "
+"iniciar per aplicar els canvis."
 
 #: jellyfin_mpv_shim/mpvtk_browser/app.py
 msgid "Still can't reach the server."
@@ -1129,115 +1137,95 @@ msgstr "Les pistes d'àudio secundàries no són compatibles"
 
 # seeded from jellyfin-web: VideoProfileNotSupported
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "The video codec's profile is not supported"
 msgstr "El perfil del còdec de vídeo no és compatible"
 
 # seeded from jellyfin-web: VideoLevelNotSupported
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "The video codec's level is not supported"
 msgstr "El nivell del còdec de vídeo no és compatible"
 
 # seeded from jellyfin-web: VideoResolutionNotSupported
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "The video's resolution is not supported"
 msgstr "La resolució del vídeo no és compatible"
 
 # seeded from jellyfin-web: VideoBitDepthNotSupported
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "The video's bit depth is not supported"
 msgstr "La profunditat de bits de vídeo no és compatible"
 
 # seeded from jellyfin-web: VideoFramerateNotSupported
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "The video's framerate is not supported"
-msgstr "La velocitat de fotogrames de vídeo no és compatible"
+msgstr "La velocitat dels fotogrames no és compatible"
 
 # seeded from jellyfin-web: RefFramesNotSupported
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "Reference frames are not supported"
 msgstr "Els fotogrames de referència no són compatibles"
 
 # seeded from jellyfin-web: AnamorphicVideoNotSupported
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "Anamorphic video is not supported"
-msgstr "El vídeo anamòrfic no és compatible"
+msgstr "Els vídeos anamòrfics no són compatibles"
 
 # seeded from jellyfin-web: InterlacedVideoNotSupported
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "Interlaced video is not supported"
-msgstr "El vídeo entrellaçat no és compatible"
+msgstr "Els vídeos entrellaçats no són compatibles"
 
 # seeded from jellyfin-web: AudioChannelsNotSupported
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "The number of audio channels is not supported"
 msgstr "El nombre de canals d'àudio no és compatible"
 
 # seeded from jellyfin-web: AudioProfileNotSupported
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "The audio codec's profile is not supported"
 msgstr "El perfil del còdec d'àudio no és compatible"
 
 # seeded from jellyfin-web: AudioSampleRateNotSupported
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "The audio's sample rate is not supported"
 msgstr "La velocitat de mostreig de l'àudio no és compatible"
 
 # seeded from jellyfin-web: AudioBitDepthNotSupported
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "The audio's bit depth is not supported"
 msgstr "La profunditat de bits d'àudio no és compatible"
 
 # seeded from jellyfin-web: ContainerBitrateExceedsLimit
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "The video's bitrate exceeds the limit"
 msgstr "La taxa de bits de vídeo excedeix el límit"
 
 # seeded from jellyfin-web: VideoBitrateNotSupported
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "The video's bitrate is not supported"
 msgstr "La velocitat de transmissió del vídeo no és compatible"
 
 # seeded from jellyfin-web: AudioBitrateNotSupported
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "The audio's bitrate is not supported"
 msgstr "La taxa de bits d'àudio no és compatible"
 
 # seeded from jellyfin-web: UnknownVideoStreamInfo
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "The video stream info is unknown"
 msgstr "La informació del flux de vídeo és desconeguda"
 
 # seeded from jellyfin-web: UnknownAudioStreamInfo
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "The audio stream info is unknown"
 msgstr "La informació del flux d'àudio és desconeguda"
 
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
-#| msgid "There is nothing here to play."
 msgid "There was an error starting direct playback"
-msgstr "Aquí no hi ha res que es pugui reproduir."
+msgstr "S'ha produït un error en iniciar la reproducció directa"
 
 # seeded from jellyfin-web: VideoRangeTypeNotSupported
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
 msgid "The video's range type is not supported"
 msgstr "El tipus d'interval del vídeo no és compatible"
 
@@ -1246,11 +1234,14 @@ msgid "This Device"
 msgstr "Aquest dispositiu"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Input"
+msgstr "Entrada"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Window"
 msgstr "Finestra"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-#: jellyfin_mpv_shim/mpvtk_browser/settings/general.py
 msgid "Theme"
 msgstr "Tema"
 
@@ -1259,10 +1250,8 @@ msgid "Library Browser"
 msgstr "Navegador de la biblioteca"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-#, fuzzy
-#| msgid "Recording"
 msgid "Reading"
-msgstr "Enregistrament"
+msgstr "S'està llegint"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 #: jellyfin_mpv_shim/mpvtk_browser/settings/downloads.py
@@ -1271,16 +1260,12 @@ msgid "Downloads"
 msgstr "Descàrregues"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-#, fuzzy
-#| msgid "Downloading"
 msgid "Download Tuning"
-msgstr "S'està descarregant"
+msgstr "Ajust de les descàrregues"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-#, fuzzy
-#| msgid "Player Controls Style"
 msgid "Player Controls"
-msgstr "Estil dels controls del reproductor"
+msgstr "Controls del reproductor"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
@@ -1321,6 +1306,83 @@ msgstr "Activat"
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Copy (advanced)"
 msgstr "Copia (avançat)"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Off"
+msgstr "Apagat"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Smooth Motion"
+msgstr "Moviment suavitzat"
+
+# seeded from jellyfin-web: MediaInfoRefFrames
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Blend Frames"
+msgstr "Fusiona els fotogrames"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Smooth (high quality)"
+msgstr "Suavitzat (alta qualitat)"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Light (live action)"
+msgstr "Clar (live action)"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Standard (animation)"
+msgstr "Estàndard (animació)"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Strong"
+msgstr "Fort"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Automatic (MPV decides)"
+msgstr "Automàtic (decideix MPV)"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "BT.2390 (reference)"
+msgstr "BT.2390 (referència)"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "BT.2446a"
+msgstr "BT.2446a"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Spline"
+msgstr "Spline"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Hable"
+msgstr "Hable"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Reinhard"
+msgstr "Reinhard"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Clip (no tone mapping)"
+msgstr "Clip (sense mapatge de tons)"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "MPV default"
+msgstr "MPV per defecte"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "High quality"
+msgstr "Qualitat alta"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "MPV default (1 second)"
+msgstr "MPV per defecte (1 segon)"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Large (20 seconds)"
+msgstr "Llarg (20 segons)"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Very large (60 seconds)"
+msgstr "Molt llarg (60 segons)"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Jellyfin UI"
@@ -1456,6 +1518,18 @@ msgid "Never hide while paused"
 msgstr "No ho amaguis mai mentre estigui pausat"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Widen the gaps"
+msgstr "Eixampla els buits"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Centre the tiles"
+msgstr "Centra les tessel·les"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Leave it on the right"
+msgstr "Deixa-ho a la dreta"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Theme default"
 msgstr "Tema per defecte"
 
@@ -1532,6 +1606,14 @@ msgid "Custom (set in config)"
 msgstr "Personalitzat (fixat en la configuració)"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Game Controller"
+msgstr "Controladors de joc"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Swap Confirm and Back Buttons"
+msgstr "Intercanvia els botons de confirmació i enrere"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Download Folder"
 msgstr "Directori de descàrregues"
 
@@ -1555,6 +1637,30 @@ msgstr "Mostra les miniatures dels episodis a les pàgines dels detalls"
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Hardware Decoding"
 msgstr "Descodificació de maquinari"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Deinterlace Automatically"
+msgstr "Desentrellaça automàticament"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Motion Interpolation"
+msgstr "Interpolació de moviment"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Debanding"
+msgstr "Reducció de bandes"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "HDR Tone Mapping"
+msgstr "Mapeig de tons HDR"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Rendering Quality"
+msgstr "Qualitat de renderització"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Network Buffer"
+msgstr "Memòria intermèdia de la xarxa"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Automatically Download Upcoming Episodes"
@@ -1621,6 +1727,10 @@ msgid "Player Controls Style"
 msgstr "Estil dels controls del reproductor"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Load All Seek Previews at Once"
+msgstr "Carrega alhora totes les previsualitzacions de cerca"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Show What You're Watching in Discord"
 msgstr "Mostra el que esteu mirant a Discord"
 
@@ -1629,10 +1739,8 @@ msgid "Interface Scale"
 msgstr "Escala de la interfície"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-#, fuzzy
-#| msgid "Cover Size"
-msgid "Text Size"
-msgstr "Mida de la coberta"
+msgid "Text size"
+msgstr "Mida del text"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Minimum Text Size"
@@ -1644,18 +1752,25 @@ msgid "Cover Size"
 msgstr "Mida de la coberta"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Full-Width Backdrops"
+msgstr "Fons d'amplada completa"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Grid Spacing"
+msgstr "Espaiat de la quadrícula"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Make Live TV logos more legible"
-msgstr "Fes que els logotips de les televisions en directe siguin més llegibles"
+msgstr ""
+"Fes que els logotips de les televisions en directe siguin més llegibles"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Make library logos more legible"
 msgstr "Fes que els logotips de la mediateca siguin més llegibles"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-#, fuzzy
-#| msgid "Cover Size"
 msgid "Type Size"
-msgstr "Mida de la coberta"
+msgstr "Mida del tipus"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Page Colour"
@@ -1770,6 +1885,21 @@ msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
+"Move with the d-pad or left stick, seek with the right stick, shoulder "
+"buttons to page, Start for the menu. A controller is not focus-aware, so it "
+"will reach this app even when another window is in front. Needs an mpv built "
+"with SDL2 gamepad support; if yours lacks it this setting is ignored and the "
+"log says so. Any button can be reassigned in your input.conf."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"Turn this on for a controller whose A button is on the right rather than at "
+"the bottom (Switch Pro, most 8BitDo pads)."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
 "Leave these blank unless downloads are waking your disks too often. Set both "
 "of the first two together: episodes are then fetched in one batch when a "
 "series runs low, instead of one at a time."
@@ -1796,6 +1926,60 @@ msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
+"Deinterlace video the file says is interlaced. Off by default, as in MPV "
+"itself: the flag is not reliable in either direction, and deinterlacing "
+"progressive video softens a picture that was fine. To force it on for "
+"something that is interlaced without saying so, use Deinterlace in the "
+"player's settings menu, which lasts until you return to the library. Needs "
+"MPV 0.38 or newer."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"Smooths the blocky steps that appear in gradients — skies, dark scenes, "
+"fades. Animation and anime benefit most, because flat gradients are most of "
+"the picture; live action is largely unaffected either way, though a strong "
+"setting can soften genuinely fine detail. Costs GPU work whatever the "
+"content, which is worth knowing on a small or older machine. Leave this Off "
+"if you set the deband options in mpv.conf yourself — Off writes nothing at "
+"all, so your values are left alone."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"How HDR video is fitted to an SDR display. This does nothing when HDR is "
+"being passed through to an HDR display, because no tone mapping is happening "
+"to change. Leave it on Automatic unless HDR films look wrong to you; BT.2390 "
+"is the reference curve, and Clip is what to try if highlights look grey "
+"rather than bright."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"High quality applies the same options as MPV's own high-quality preset: "
+"better upscaling and HDR handling, at some GPU cost. It needs no shader "
+"files and does not use up your shader profile, so it is the thing to try "
+"before the shader pack below."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"How far ahead of playback to read. MPV's default is one second, which is "
+"short for a server reached over the internet or a slow connection — raise "
+"this if playback keeps stopping for buffering. Larger buffers use more "
+"memory and make the first few seconds of a file slower to start."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"Frame blending (blends frames together, not the same as SVP/DLSS/framegen). "
+"Reduces juddering caused by mismatched frame rate between content and "
+"display. May cause dropped frames if your displays have mismatched frame "
+"rates."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
 "Off by default because some graphics drivers handle it badly. \"Only above "
 "1080p\" is the cautious way to turn it on: most hardware decodes 1080p in "
 "software without help. \"Copy (advanced)\" is slower, but it is the mode "
@@ -1814,82 +1998,98 @@ msgstr ""
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
 "Off means command-line mode: no window, no system tray and no settings "
-"screen, so the only way back is editing conf.json by hand. It is not how you "
-"get MPV's own on-screen controls — \"Player Controls Style\" under Interface "
-"does that."
+"screen, so the only way back is to edit conf.json by hand. This is not how "
+"you get MPV's own on-screen controls; use Player Controls Style under "
+"Interface for that."
 msgstr ""
 "Desactivat significa mode de línia d'ordres: sense finestra, sense safata "
 "del sistema i sense pantalla de configuració, de manera que l'única manera "
-"de tornar enrere és editar conf.json manualment. No és com s'obtenen els "
-"controls en pantalla propis de MPV: això ho fa l'\"Estil dels controls del "
-"reproductor\" de la interfície."
+"de tornar enrere és editar conf.json manualment .Així no és com s'obtenen "
+"els controls en pantalla propis de MPV; per a aquesta finalitat feu servir "
+"l'estil de controls del reproductor a la interfície."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
-"Show only what is cast to this machine — the library, including this "
-"settings screen, can't be reached from here. Without a system tray icon the "
-"only way back is editing conf.json. For the classic cast-target setup you "
-"want the Interface settings instead; this is for a shared TV nobody should "
-"be able to browse from."
+"Show only what is cast to this machine. The library, including this settings "
+"screen, cannot be reached from here, and without a system tray icon the only "
+"way back is to edit conf.json. This is for a shared TV nobody should be able "
+"to browse from; for an ordinary cast target, use the Interface settings."
 msgstr ""
-"Mostra només el que s'ha emès a aquesta màquina; no es pot accedir des "
-"d'aquí a la biblioteca, inclosa aquesta pantalla de configuració. Sense una "
-"icona de la safata del sistema, l'única manera de tornar enrere és editar "
-"conf.json. Per a la configuració clàssica de destinació de emissió, voleu la "
-"configuració de la interfície; això és per a un televisor compartit des del "
-"qual ningú no hauria de poder navegar."
+"Mostra només el que s'ha emès a aquesta màquina. No es pot accedir a la "
+"mediateca, inclosa aquesta pantalla de configuració, des d'aquí, i sense una "
+"icona de la safata del sistema l'única manera de tornar enrere és editar "
+"conf.json. Això, per a un televisor compartit des del qual ningú no hauria "
+"de poder navegar; per a un objectiu d'emissió normal, feu servir la "
+"configuració de la interfície."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
-"Some desktops — GNOME on Wayland in particular — draw no title bar on the "
+"Some desktops, GNOME on Wayland in particular, draw no title bar on the "
 "player window, leaving no way to move or close it. This puts minimize, "
 "maximize and close in the top bar instead, and lets you drag the window by "
-"it. Left on \"Only when the window has no title bar\", MPV is asked whether "
-"this window got one, so desktops that do decorate it are left alone."
+"it. On \"Only when the window has no title bar\", MPV is asked whether this "
+"window got one, so desktops that draw a title bar are left alone."
+msgstr ""
+"Alguns escriptoris, el GNOME a Wayland en particular, no mostren cap barra "
+"de títol a la finestra del reproductor, no deixant cap manera de moure-la o "
+"tancar-la. Per això, les opcions de minimitzar, maximitzar i tancar se "
+"situen a la barra superior i permet arrossegar la finestra emprant-la. A "
+"\"Només quan la finestra no té barra de títol\", es demana a MPV si aquesta "
+"finestra en té una, de manera que els escriptoris que mostren una barra de "
+"títol es deixen com estan."
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"Seek previews are normally fetched a few minutes at a time around where you "
+"are seeking, so scrubbing somewhere new waits briefly. Turn this on to load "
+"them all up front instead: nothing ever waits, but a long film can cost "
+"several hundred MB of memory. Turning it on applies to what you are watching "
+"the next time you seek somewhere new; turning it off applies to the next "
+"video."
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
-"Requires restart to change. MPV keybinds are used by default. Press ENTER to "
-"drive the player controls by keyboard. \"No player controls\" leaves "
-"playback bare; the library, the keyboard shortcuts and the menu key still "
-"work."
+"MPV keybinds are used by default. Press ENTER to drive the player controls "
+"by keyboard. \"No player controls\" leaves playback bare; the library, the "
+"keyboard shortcuts and the menu key still work."
 msgstr ""
-"Cal reiniciar per a canviar. Per defecte, s'utilitzen les combinacions de "
-"tecles MPV. Pitgeu RETORN per a controlar el reproductor mitjançant el "
-"teclat. \"Sense controls del reproductor\" deixa la reproducció inútil; la "
-"mediateca, les dreceres de teclat i la tecla de menú encara funcionen."
+"Per defecte, s'utilitzen les combinacions de tecles MPV. Pitgeu RETORN per a "
+"controlar el reproductor mitjançant el teclat. \"Sense controls del "
+"reproductor\" deixa la reproducció inútil; la mediateca, les dreceres de "
+"teclat i la tecla de menú encara funcionen."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
-"Pixels one wheel notch scrolls. On a grid this is rounded so a whole number "
-"of notches spans one row, whichever scroll mode you are in — a trackpad or "
-"trackball never leaves you a sliver of a row off. Raise it to scroll faster, "
-"lower it for finer control."
+"Pixels one wheel notch scrolls. Raise it to scroll faster, lower it for "
+"finer control. On a grid the value is rounded so that a whole number of "
+"notches spans one row, in every scroll mode, so a trackpad or trackball "
+"never leaves you a sliver of a row off."
 msgstr ""
-"Pixels, una roda amb osques de desplaçament. En una quadrícula, això "
-"s'arrodonirà de manera que un nombre sencer d'osques abastarà una fila, "
-"independentment del mode de desplaçament en què us trobeu: un trackpad o una "
-"trackball mai us deixarà ni una mica fora de la fila. Pugeu-lo per desplaçar-"
-"vos més ràpidament, baixeu-lo per a un control més precís."
+"Pixela, una roda amb osques de desplaçament. Pugeu-lo per desplaçar-vos més "
+"ràpidament, baixeu-lo per a un control més precís. En una quadrícula, el "
+"valor s'arrodoneix de manera que un nombre sencer d'osques abasta una fila, "
+"en cada mode de desplaçament, de manera que un trackball o trackball mai no "
+"deixen fora ni una porció de fila."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
-"\"Continuous\" scrolls by pixels and lands wherever the wheel puts it; it "
-"lines rows up by itself if the display cannot keep up. Pick \"Aligned to "
-"rows\" if scrolling still stutters — on a very large display, a slow or "
-"remote one, or with an external MPV. Pick \"One row per notch\" to move a "
-"whole row (or one home-screen section) at a time."
+"\"Continuous\" scrolls by pixels and lands wherever the wheel puts it, "
+"lining rows up by itself if the display cannot keep up. Pick \"Aligned to "
+"rows\" if scrolling still stutters, as it can on a very large, slow or "
+"remote display, or with an external MPV. Pick \"One row per notch\" to move "
+"a whole row, or one home-screen section, at a time."
 msgstr ""
-"\"Continu\" es desplaça per píxels i aterra allà on la posi la roda; alinea "
-"les files per si sola si la pantalla no pot seguir el ritme. Trieu \"Alineat "
-"amb les files\" si el desplaçament encara falla — en una pantalla molt gran, "
-"una de lenta o remota o amb un MPV extern. Trieu \"Una fila per osca\" per "
-"moure una fila sencera (o una secció de la pantalla d'inici) alhora."
+"\"Continu\" es desplaça per píxels i aterra allà on la posi la roda; "
+"alineant les files per si sola si la pantalla no pot seguir el ritme. Trieu "
+"\"Alineat amb les files\" si el desplaçament encara falla — com pot passar "
+"en una pantalla molt gran, una de lenta o remota o amb un MPV extern. Trieu "
+"\"Una fila per osca\" per moure una fila sencera, o una secció de la "
+"pantalla d'inici, alhora."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-msgid "Discord Rich Presence. Takes effect after a restart."
-msgstr "Discord Rich Presence. Té efecte després de reiniciar."
+msgid "Discord Rich Presence."
+msgstr "Discord Rich Presence."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
@@ -1926,19 +2126,24 @@ msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
-"Channel logos come as ink on a transparent background, drawn for the white "
-"page other clients put them on — so on a dark one the black ones vanish. On, "
-"they are backed with the light plate they were made for, and the few whose "
-"own outline is white get a drop shadow so they still have an edge against "
-"it. Off, they get the theme's card colour and no shadows, as Jellyfin Web "
-"does."
+"Channel logos are ink on a transparent background, drawn for the white page "
+"other clients put them on, so on a dark one the black ones vanish. On, each "
+"logo gets the light plate it was made for, and the few with a white outline "
+"get a drop shadow so they keep an edge against it. Off, they get the theme's "
+"card colour and no shadow, as Jellyfin Web does."
 msgstr ""
+"Els logotips dels canals tenen un fons transparent, i van ser concebuts per "
+"a una pàgina blanca on els altres clients els posen, de manera que en una "
+"pàgina fosca els negres desapareixen. Activats, cada logotip rep la base "
+"d'il·luminació per a la qual va ser creat, i els pocs amb un contorn blanc "
+"són resseguits per una ombra per mantenir un contrast. En desactivar-se, "
+"reben el color de la targeta del tema i sense ombra, com fa Jellyfin Web."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
-"The same treatment for a library set to draw Logo artwork. Off by default, "
-"because a film's or series' logo is white by convention and already reads on "
-"a dark background — the plate is what makes it need a shadow. Turn it on if "
+"The same treatment for a library set to draw Logo artwork. Off by default: a "
+"film or series logo is white by convention and already reads on a dark "
+"background, and it is the plate that makes it need a shadow. Turn it on if "
 "yours are dark."
 msgstr ""
 
@@ -1953,11 +2158,23 @@ msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
-"Overrides the theme's cover size. Applies immediately, and is also on the "
-"View menu of any library."
+"Where the width a whole number of covers does not use ends up. Widening the "
+"gaps keeps the page margins the same on every screen size; centring keeps "
+"the covers evenly spaced and moves both margins instead."
 msgstr ""
-"Substitueix la mida de portada del tema. S'aplica immediatament i també es "
-"troba al menú Visualització de qualsevol mediateca."
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"Run the backdrop on a detail page to the edges of the window, as the web "
+"client does. It shows more of the artwork without taking any more vertical "
+"space."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Overrides the theme's cover size. Also on the View menu of any library."
+msgstr ""
+"Substitueix la mida de portada del tema. També es troba al menú "
+"Visualització de qualsevol mediateca."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
@@ -1985,31 +2202,37 @@ msgstr ""
 "es mogui el cursor per sobre\"."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
+#, fuzzy
+#| msgid ""
+#| "During playback only — in the library those buttons stay Back and "
+#| "Forward. Off by default because they are easy to hit by accident on some "
+#| "mice. Takes effect after a restart."
 msgid ""
-"During playback only — in the library those buttons stay Back and Forward. "
-"Off by default because they are easy to hit by accident on some mice. Takes "
-"effect after a restart."
+"During playback only; in the library those buttons stay Back and Forward. "
+"Off by default because they are easy to hit by accident on some mice."
 msgstr ""
 "Només durant la reproducció — a la biblioteca es queden els botons Endavant "
 "i Enrere. Desactivats per defecte perquè en alguns ratolins és fàcil pitjar-"
 "los per accident. Té efecte després de reiniciar."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-#, no-python-format
+#, fuzzy, no-python-format
+#| msgid ""
+#| "Takes effect after a restart. \"Follow display\" uses the scale your "
+#| "desktop reports, which is 100% on X11."
 msgid ""
-"Takes effect after a restart. \"Follow display\" uses the scale your desktop "
-"reports, which is 100% on X11."
+"\"Follow display\" uses the scale your desktop reports, which is 100% on X11."
 msgstr ""
 "Té efecte després de reiniciar. \"Disposició següent\" fa servir l'escala "
 "que informa el vostre escriptori que en X11 és del 100%."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
-"Scales the text only. Interface Scale above resizes everything -- artwork, "
-"spacing and controls -- so use this one when the words are too small rather "
-"than the whole interface. It stops at 150% because by then most tile "
-"captions are ellipsized and it is the whole interface that needs to be "
-"bigger -- which is Interface Scale, above."
+"Scales the text only. Interface Scale above resizes everything, artwork and "
+"spacing and controls included, so use this one when the words are too small "
+"rather than the whole interface. It stops at 150%: past that most tile "
+"captions are ellipsized, and what needs to be bigger is the whole interface, "
+"which is Interface Scale."
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
@@ -2027,10 +2250,15 @@ msgstr ""
 "decideixin. Escolliu un mode només si esteu enviant l'àudio a un receptor."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
+#, fuzzy
+#| msgid ""
+#| "Audio your receiver can't be sent directly is encoded to AC3, which is "
+#| "the only way surround fits down an optical cable. Turn this off if the "
+#| "encoder causes audio delay — those tracks become stereo instead."
 msgid ""
-"Audio your receiver can't be sent directly is encoded to AC3, which is the "
-"only way surround fits down an optical cable. Turn this off if the encoder "
-"causes audio delay — those tracks become stereo instead."
+"Audio your receiver cannot be sent directly is encoded to AC3, the only way "
+"surround fits down an optical cable. Turn this off if the encoder causes "
+"audio delay; those tracks become stereo instead."
 msgstr ""
 "L'àudio que el vostre receptor no pot rebre directament es codifica com a "
 "AC3, que és l'única forma de so envolvent per un cable òptic. Desactiveu-ho "
@@ -2077,7 +2305,6 @@ msgstr ""
 
 # seeded from jellyfin-web: HeaderStatus
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
 msgid "Status"
 msgstr "Estat"
 
@@ -2087,10 +2314,8 @@ msgid "Unplayed"
 msgstr "No reproduït"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "Play"
 msgid "Played"
-msgstr "Reproducció"
+msgstr "Reproduït"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
 #: jellyfin_mpv_shim/mpvtk_browser/pages/livetv.py
@@ -2100,32 +2325,52 @@ msgstr "Preferits"
 
 # seeded from jellyfin-web: ButtonResume
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "Resume"
 msgid "Resumable"
-msgstr "Continuació"
+msgstr "Continuable"
+
+# seeded from jellyfin-web: Genres
+#: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
+#: jellyfin_mpv_shim/mpvtk_browser/pages/grid.py
+#: jellyfin_mpv_shim/mpvtk_browser/pages/music.py
+msgid "Genres"
+msgstr "Gèneres"
+
+# seeded from jellyfin-web: LabelYear
+#: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
+msgid "Years"
+msgstr "Anys"
+
+# seeded from jellyfin-web: OptionParentalRating
+#: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
+#: jellyfin_mpv_shim/mpvtk_browser/pages/grid.py
+msgid "Parental Rating"
+msgstr "Classificació parental"
+
+# seeded from jellyfin-web: Tags
+#: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
+msgid "Tags"
+msgstr "Etiquetes"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-msgid "Liked"
-msgstr "Agradat"
+msgid "Audio Language"
+msgstr "Idioma de l'àudio"
+
+#: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
+msgid "Subtitle Language"
+msgstr "Idioma dels subtítols"
 
 # seeded from jellyfin-web: Features
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
 msgid "Features"
 msgstr "Característiques"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "Subtitle"
 msgid "Has Subtitles"
-msgstr "Subtítols"
+msgstr "Té subtítols"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "Trailer"
 msgid "Has Trailer"
-msgstr "Tràiler"
+msgstr "Té tràiler"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
 msgid "Has Special Features"
@@ -2139,54 +2384,13 @@ msgstr "Té un tema musical"
 msgid "Has Theme Video"
 msgstr "Té un vídeo temàtic"
 
-# seeded from jellyfin-web: Genres
-#: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#: jellyfin_mpv_shim/mpvtk_browser/pages/grid.py
-#: jellyfin_mpv_shim/mpvtk_browser/pages/music.py
-msgid "Genres"
-msgstr "Gèneres"
-
-# seeded from jellyfin-web: LabelYear
-#: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "Year"
-msgid "Years"
-msgstr "Any"
-
-# seeded from jellyfin-web: OptionParentalRating
-#: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#: jellyfin_mpv_shim/mpvtk_browser/pages/grid.py
-msgid "Parental Rating"
-msgstr "Classificació parental"
-
-# seeded from jellyfin-web: Tags
-#: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-msgid "Tags"
-msgstr "Etiquetes"
-
-#: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "Subtitles & Languages"
-msgid "Audio Language"
-msgstr "Subtítols i idiomes"
-
-#: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "Subtitles & Languages"
-msgid "Subtitle Language"
-msgstr "Subtítols i idiomes"
-
 # seeded from jellyfin-web: HeaderVideos
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "Videos"
 msgid "Video Types"
-msgstr "Vídeos"
+msgstr "Tipus de vídeo"
 
 # seeded from jellyfin-web: ChannelResolutionSD
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
 msgid "SD"
 msgstr "SD"
 
@@ -2202,13 +2406,11 @@ msgstr "4K"
 
 # seeded from jellyfin-web: Option3D
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
 msgid "3D"
 msgstr "3D"
 
 # seeded from jellyfin-web: OptionDvd
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
 msgid "DVD"
 msgstr "DVD"
 
@@ -2221,7 +2423,6 @@ msgid "ISO"
 msgstr "ISO"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#: jellyfin_mpv_shim/mpvtk_browser/tiles.py
 msgid "Add to Playlist"
 msgstr "Afegeix a a la llista de reproducció"
 
@@ -2275,24 +2476,19 @@ msgid "Back"
 msgstr "Enrere"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "unknown"
 msgid "Unknown"
-msgstr "desconegut"
+msgstr "Desconegut"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "No channels available."
 msgid "No media information is available."
-msgstr "No hi ha canals disponibles."
+msgstr "No hi ha informació multimèdia disponible."
 
 # seeded from jellyfin-web: MoreMediaInfo
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
 #: jellyfin_mpv_shim/mpvtk_browser/pages/detail.py
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
-#, fuzzy
 msgid "Media Info"
-msgstr "Informació del mitjà"
+msgstr "Informació multimèdia"
 
 # seeded from jellyfin-web: ButtonOk
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
@@ -2352,7 +2548,6 @@ msgstr "Aquesta mediateca no ofereix filtres."
 
 # seeded from jellyfin-web: Filters
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
 msgid "Filters"
 msgstr "Filtres"
 
@@ -2364,10 +2559,8 @@ msgid "%d items"
 msgstr "%d elements"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "Clear"
 msgid "Clear All"
-msgstr "Neteja"
+msgstr "Neteja-ho tot"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
 msgid "Done"
@@ -2447,7 +2640,7 @@ msgstr ""
 "totes les mediateques d'aquest dispositiu."
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-msgid "View Settings"
+msgid "View settings"
 msgstr "Mostra la configuració"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
@@ -2497,58 +2690,48 @@ msgstr ""
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
 #, python-format
 msgid "%s stores no reading position."
-msgstr ""
+msgstr "%s no recorda el punt de lectura."
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "Recording Folders"
 msgid "Reading Progress"
-msgstr "Directoris d'enregistrament"
+msgstr "Progrés de lectura"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
 msgid "Reading the position…"
-msgstr ""
+msgstr "S'està llegint la posició…"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
 msgid "Pull"
-msgstr ""
+msgstr "Estira"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
 msgid "Push"
-msgstr ""
+msgstr "Empeny"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "The recording could not be read."
 msgid "The position could not be read."
-msgstr "No s'ha pogut llegir l'enregistrament."
+msgstr "No s'ha pogut llegir el punt de lectura."
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "Enter a new PIN."
 msgid "Enter a number."
-msgstr "Entreu un PIN nou."
+msgstr "Introduïu un número."
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
 #, python-format
 msgid "Enter a page between 1 and %d."
-msgstr ""
+msgstr "Introduïu una pàgina entre 1 i %d."
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
 msgid "Enter a page of 1 or more."
-msgstr ""
+msgstr "Introduïu una pàgina d'1 o més."
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "Recording settings saved."
 msgid "Reading position saved."
-msgstr "S'ha desat la configuració d'enregistrament."
+msgstr "S'està llegint el punt de lectura desat."
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "The PIN could not be saved."
 msgid "The position could not be saved."
-msgstr "No s'ha pogut desar el PIN."
+msgstr "No s'ha pogut desar el punt de lectura."
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
 #, python-format
@@ -2571,7 +2754,6 @@ msgstr "Grup nou"
 
 # seeded from jellyfin-web: LabelSyncPlayResumePlayback
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
 msgid "Resume local playback"
 msgstr "Reprèn la reproducció local"
 
@@ -2599,10 +2781,8 @@ msgid "Could not leave the SyncPlay group."
 msgstr "No s'ha pogut sortir del grup SyncPlay."
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "Could not start playback."
 msgid "Could not resume SyncPlay playback."
-msgstr "No s'ha pogut iniciar la reproducció."
+msgstr "No s'ha pogut iniciar la reproducció de SyncPlay."
 
 #: jellyfin_mpv_shim/mpvtk_browser/downloads.py
 msgid "Automatic: Next Up"
@@ -2620,22 +2800,19 @@ msgstr "Automàtic"
 #: jellyfin_mpv_shim/mpvtk_browser/downloads.py
 #: jellyfin_mpv_shim/mpvtk_browser/pages/search.py
 #: jellyfin_mpv_shim/mpvtk_browser/repository.py
-#, fuzzy
-#| msgid "Audio"
 msgid "Audiobooks"
-msgstr "Àudio"
+msgstr "Audiollibres"
 
 # seeded from jellyfin-web: Books
 #: jellyfin_mpv_shim/mpvtk_browser/downloads.py
 #: jellyfin_mpv_shim/mpvtk_browser/pages/search.py
 #: jellyfin_mpv_shim/mpvtk_browser/repository.py
-#, fuzzy
 msgid "Books"
 msgstr "Llibres"
 
 #: jellyfin_mpv_shim/mpvtk_browser/downloads.py
 msgid "Ungrouped"
-msgstr ""
+msgstr "Desagrupat"
 
 # seeded from jellyfin-web: Episodes
 #: jellyfin_mpv_shim/mpvtk_browser/downloads.py
@@ -2721,10 +2898,8 @@ msgstr "Continueu escoltant"
 # seeded from jellyfin-web: HeaderContinueWatching
 #: jellyfin_mpv_shim/mpvtk_browser/home_sections.py
 #: jellyfin_mpv_shim/mpvtk_browser/repository.py
-#, fuzzy
-#| msgid "Continue Watching"
 msgid "Continue Reading"
-msgstr "Continueu mirant"
+msgstr "Continueu llegint"
 
 # seeded from jellyfin-web: NextUp
 #: jellyfin_mpv_shim/mpvtk_browser/home_sections.py
@@ -2786,6 +2961,10 @@ msgstr "Velocitat de reproducció"
 msgid "Aspect Ratio"
 msgstr "Relació d'aspecte"
 
+#: jellyfin_mpv_shim/mpvtk_browser/hud.py
+msgid "Deinterlace"
+msgstr "Desentrellaça"
+
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py jellyfin_mpv_shim/osc_bridge.py
 msgid "Subtitle Size"
 msgstr "Mida dels subtítols"
@@ -2799,10 +2978,8 @@ msgid "Subtitle Color"
 msgstr "Color dels subtítols"
 
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
-#, fuzzy
-#| msgid "Playback"
 msgid "Playback Info"
-msgstr "Reproducció"
+msgstr "Informació de reproducció"
 
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py jellyfin_mpv_shim/osc_bridge.py
 #: jellyfin_mpv_shim/syncplay.py jellyfin_mpv_shim/video_profile.py
@@ -2811,97 +2988,78 @@ msgstr "Cap (desactivat)"
 
 # seeded from jellyfin-web: LabelHardwareAccelerationType
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
-#, fuzzy
 msgid "Hardware acceleration"
-msgstr "L'acceleració de maquinari"
+msgstr "Acceleració de maquinari"
 
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
-#, fuzzy
-#| msgid "Video Quality"
 msgid "Video output"
-msgstr "Qualitat del vídeo"
+msgstr "Sortida de vídeo"
 
 # seeded from jellyfin-web: LabelDroppedFrames
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
-#, fuzzy
 msgid "Dropped frames"
 msgstr "Fotogrames descartats"
 
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
 #, python-format
 msgid "%(vo)d output, %(dec)d decoder"
-msgstr ""
+msgstr "sortida %(vo)d, descodificador %(dec)d"
 
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
 msgid "A/V sync"
-msgstr ""
+msgstr "Sincronització A/V"
 
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
 msgid "Buffered"
-msgstr ""
+msgstr "A la memòria intermèdia"
 
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
-#, fuzzy, python-format
-#| msgid "%.1f Mbps"
+#, python-format
 msgid "%.1f s"
-msgstr "%.1f Mbps"
+msgstr "%.1f s"
 
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
-#, fuzzy
-#| msgid "Downloaded"
 msgid "Download speed"
-msgstr "Descarregat"
+msgstr "Velocitat de descàrrega"
 
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
-#, fuzzy
-#| msgid "Media Key Seek"
 msgid "Media type"
-msgstr "Cerca de la tecla multimèdia"
+msgstr "Tipus de contingut multimèdia"
 
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
-#, fuzzy
-#| msgid "Downloaded"
 msgid "downloaded copy"
-msgstr "Descarregat"
+msgstr "còpia descarregada"
 
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
 msgid "local file"
-msgstr ""
+msgstr "fitxer local"
 
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
 msgid "stream from server"
-msgstr ""
+msgstr "transmissió des del servidor"
 
 # seeded from jellyfin-web: LabelPlayMethod
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
-#, fuzzy
 msgid "Play method"
 msgstr "Mètode de reproducció"
 
 # seeded from jellyfin-web: HeaderSeasons
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
-#, fuzzy
-#| msgid "Seasons"
 msgid "Reasons"
-msgstr "Temporades"
+msgstr "Motius"
 
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
-#, fuzzy
-#| msgid "Play"
 msgid "Player"
-msgstr "Reproducció"
+msgstr "Reproductor"
 
 # seeded from jellyfin-web: File
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
-#, fuzzy
 msgid "File"
 msgstr "Fitxer"
 
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
-#, fuzzy
-#| msgid "Nothing to show yet."
 msgid "Nothing is playing."
-msgstr "Encara no hi ha res per a mostrar."
+msgstr "No s'està reproduint res."
 
 # seeded from jellyfin-web: Previous
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
@@ -2912,7 +3070,7 @@ msgstr "Anterior"
 
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
 #: jellyfin_mpv_shim/mpvtk_browser/music.py
-msgid "Previous Chapter"
+msgid "Previous chapter"
 msgstr "Episodi anterior"
 
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
@@ -2925,7 +3083,7 @@ msgstr "30 segons endavant"
 
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
 #: jellyfin_mpv_shim/mpvtk_browser/music.py
-msgid "Next Chapter"
+msgid "Next chapter"
 msgstr "Capítol següent"
 
 # seeded from jellyfin-web: Next
@@ -2975,9 +3133,10 @@ msgstr "Enregistrament programat."
 msgid "The recording could not be scheduled."
 msgstr "No s'ha pogut programar l'enregistrament."
 
+# seeded from jellyfin-web: HeaderCancelRecording
 #: jellyfin_mpv_shim/mpvtk_browser/item_actions.py
-msgid "Cancel this recording?"
-msgstr "Desitgeu cancel·lar aquest enregistrament?"
+msgid "Cancel recording?"
+msgstr "Desitgeu cancel·lar l'enregistrament?"
 
 # seeded from jellyfin-web: RecordingCancelled
 #: jellyfin_mpv_shim/mpvtk_browser/item_actions.py
@@ -3025,11 +3184,12 @@ msgstr "Elimina del disc"
 
 # seeded from jellyfin-web: ConfirmDeleteItem
 #: jellyfin_mpv_shim/mpvtk_browser/item_actions.py
-#, fuzzy
 msgid ""
 "Deleting this item will delete it from both the file system and your media "
 "library. Are you sure you wish to continue?"
-msgstr "Eliminar aquest element l'eliminarà del sistema de fitxers i de la mediateca. N'esteu segur, que desitgeu continuar?"
+msgstr ""
+"Eliminar aquest element l'eliminarà del sistema de fitxers i de la "
+"mediateca. N'esteu segur, que desitgeu continuar?"
 
 #: jellyfin_mpv_shim/mpvtk_browser/item_actions.py
 #, python-format
@@ -3037,10 +3197,9 @@ msgid "%s was deleted."
 msgstr "%s ha estat eliminat."
 
 #: jellyfin_mpv_shim/mpvtk_browser/item_actions.py
-#, fuzzy, python-format
-#| msgid "The playlist could not be deleted."
+#, python-format
 msgid "%s could not be deleted."
-msgstr "La llista de reproducció no s'ha pogut eliminar."
+msgstr "%s no s'ha pogut eliminar."
 
 #: jellyfin_mpv_shim/mpvtk_browser/item_actions.py
 #: jellyfin_mpv_shim/mpvtk_browser/settings/downloads.py
@@ -3074,37 +3233,35 @@ msgstr "S'està obrint %s…"
 #: jellyfin_mpv_shim/mpvtk_browser/item_actions.py
 #, python-format
 msgid "Nothing on this system could open %s."
-msgstr ""
+msgstr "Cap aplicació del sistema ha pogut obrir %s."
 
 #: jellyfin_mpv_shim/mpvtk_browser/item_actions.py
-#, fuzzy, python-format
-#| msgid "%d already downloaded"
+#, python-format
 msgid "%s is already downloaded."
-msgstr "%d ja s'ha descarregat"
+msgstr "%s ja està descarregat."
 
 #: jellyfin_mpv_shim/mpvtk_browser/item_actions.py
 msgid ""
 "Your account is not allowed to download from this server, and a book can "
 "only be read by downloading it."
 msgstr ""
+"El vostre compte no té permís per descarregar des d'aquest servidor i un "
+"llibre només pot ser llegit descarregant-lo."
 
 #: jellyfin_mpv_shim/mpvtk_browser/item_actions.py
-#, fuzzy, python-format
-#| msgid "Next episode is not downloaded."
+#, python-format
 msgid "%s has not been downloaded."
-msgstr "L'episodi següent no està descarregat."
+msgstr "%s no ha estat descarregat."
 
 #: jellyfin_mpv_shim/mpvtk_browser/item_actions.py
-#, fuzzy, python-format
-#| msgid "That user could not be added."
+#, python-format
 msgid "%s could not be downloaded."
-msgstr "No s'ha pogut afegir l'usuari."
+msgstr "No s'ha pogut descarregar %s."
 
 #: jellyfin_mpv_shim/mpvtk_browser/item_actions.py
-#, fuzzy, python-format
-#| msgid "Downloading %d%%"
+#, python-format
 msgid "Downloading %s…"
-msgstr "S'està descarregant %d%%"
+msgstr "S'està descarregant %s…"
 
 #: jellyfin_mpv_shim/mpvtk_browser/livetv_dialogs.py
 msgid "The recording could not be read."
@@ -3136,8 +3293,8 @@ msgid "All episodes"
 msgstr "Tots els episodis"
 
 #: jellyfin_mpv_shim/mpvtk_browser/livetv_dialogs.py
-msgid "Skip episodes already in my library"
-msgstr "Salta els episodis que ja siguin a la mediateca"
+msgid "Don't record episodes that are already in my library"
+msgstr "No enregistris els episodis que ja són a la mediateca"
 
 #: jellyfin_mpv_shim/mpvtk_browser/livetv_dialogs.py
 #, python-format
@@ -3175,7 +3332,7 @@ msgid "Original air time"
 msgstr "Horari original d'emissió"
 
 #: jellyfin_mpv_shim/mpvtk_browser/livetv_dialogs.py
-msgid "Any time"
+msgid "Anytime"
 msgstr "Qualsevol moment"
 
 # seeded from jellyfin-web: LabelKeepUpTo
@@ -3220,11 +3377,11 @@ msgid "Recently watched"
 msgstr "Vist recentment"
 
 #: jellyfin_mpv_shim/mpvtk_browser/livetv_dialogs.py
-msgid "Place favorite channels first"
-msgstr "Col·loca els canals preferits al davant"
+msgid "Place favorite channels at the beginning"
+msgstr "Col·loca els canals preferits al principi"
 
 #: jellyfin_mpv_shim/mpvtk_browser/livetv_dialogs.py
-msgid "Color-coded backgrounds"
+msgid "Color coded backgrounds"
 msgstr "Fons codificats per colors"
 
 # seeded from jellyfin-web: ShowIndicatorsFor
@@ -3247,15 +3404,15 @@ msgid "Guide settings could not be saved."
 msgstr "No s'ha pogut desar la configuració de la guia."
 
 #: jellyfin_mpv_shim/mpvtk_browser/live_tv.py
-msgid "HD Programs"
+msgid "HD programs"
 msgstr "Programes HD"
 
 #: jellyfin_mpv_shim/mpvtk_browser/live_tv.py
-msgid "Live Broadcasts"
+msgid "Live broadcasts"
 msgstr "Emissions en directe"
 
 #: jellyfin_mpv_shim/mpvtk_browser/live_tv.py
-msgid "New Episodes"
+msgid "New episodes"
 msgstr "Episodis nous"
 
 # seeded from jellyfin-web: Premieres
@@ -3264,7 +3421,7 @@ msgid "Premieres"
 msgstr "Estrenes"
 
 #: jellyfin_mpv_shim/mpvtk_browser/live_tv.py
-msgid "Repeat Episodes"
+msgid "Repeat episodes"
 msgstr "Repeteix episodis"
 
 # seeded from jellyfin-web: Movies
@@ -3329,22 +3486,21 @@ msgid "Retry with Transcode"
 msgstr "Torna-hi amb transcodificació"
 
 #: jellyfin_mpv_shim/mpvtk_browser/music.py
-msgid "Repeat All"
+msgid "Repeat all"
 msgstr "Repeteix-ho tot"
 
 #: jellyfin_mpv_shim/mpvtk_browser/music.py
-msgid "Repeat One"
-msgstr "Repeteix un"
+msgid "Repeat one"
+msgstr "Repeteix-ne un"
 
 #: jellyfin_mpv_shim/mpvtk_browser/music.py
-msgid "Repeat Off"
+msgid "Repeat off"
 msgstr "Repetició desactivada"
 
 #: jellyfin_mpv_shim/mpvtk_browser/music.py
-#, fuzzy, python-format
-#| msgid "Back 10 Seconds"
+#, python-format
 msgid "Back %d seconds"
-msgstr "10 segons enrere"
+msgstr "%d segons enrere"
 
 #: jellyfin_mpv_shim/mpvtk_browser/music.py
 #: jellyfin_mpv_shim/mpvtk_browser/pages/books.py
@@ -3360,10 +3516,9 @@ msgid "Pause"
 msgstr "Pausa"
 
 #: jellyfin_mpv_shim/mpvtk_browser/music.py
-#, fuzzy, python-format
-#| msgid "Forward 30 Seconds"
+#, python-format
 msgid "Forward %d seconds"
-msgstr "30 segons endavant"
+msgstr "%d segons endavant"
 
 # seeded from jellyfin-web: ButtonStop
 #: jellyfin_mpv_shim/mpvtk_browser/music.py
@@ -3373,24 +3528,27 @@ msgstr "Atura"
 #: jellyfin_mpv_shim/mpvtk_browser/music.py
 #: jellyfin_mpv_shim/mpvtk_browser/pages/livetv.py
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
-msgid "Remove from Favorites"
+msgid "Remove from favorites"
 msgstr "Elimina dels preferits"
 
 #: jellyfin_mpv_shim/mpvtk_browser/music.py
 #: jellyfin_mpv_shim/mpvtk_browser/pages/livetv.py
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
-msgid "Add to Favorites"
+msgid "Add to favorites"
 msgstr "Afegeix als preferits"
 
 #: jellyfin_mpv_shim/mpvtk_browser/music.py
 msgid "Volume"
 msgstr "Volum"
 
+#: jellyfin_mpv_shim/mpvtk_browser/pages/base.py
+msgid "Could not open that link."
+msgstr "No s'ha pogut obrir aquest enllaç."
+
 #: jellyfin_mpv_shim/mpvtk_browser/pages/books.py
-#, fuzzy, python-format
-#| msgid "Chapters"
+#, python-format
 msgid "%d chapters"
-msgstr "Capítols"
+msgstr "%d capítols"
 
 # seeded from jellyfin-web: ButtonResume
 #: jellyfin_mpv_shim/mpvtk_browser/pages/books.py
@@ -3401,15 +3559,14 @@ msgstr "Continuació"
 
 # seeded from jellyfin-web: Restart
 #: jellyfin_mpv_shim/mpvtk_browser/pages/books.py
-#, fuzzy
 msgid "Restart"
 msgstr "Reinicia"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/books.py
 #: jellyfin_mpv_shim/mpvtk_browser/pages/music.py
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
-msgid "Add to Queue"
-msgstr "Afegeix a la cua"
+msgid "Add to play queue"
+msgstr "Afegeix a la cua de reproducció"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/books.py
 msgid "Finished"
@@ -3427,7 +3584,6 @@ msgstr "%s a"
 
 # seeded from jellyfin-web: ButtonStart
 #: jellyfin_mpv_shim/mpvtk_browser/pages/books.py
-#, fuzzy
 msgid "Start"
 msgstr "Comença"
 
@@ -3443,47 +3599,35 @@ msgid "Read"
 msgstr "Llegit"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/books.py
-#, fuzzy
-#| msgid "External"
 msgid "Open Externally"
-msgstr "Extern"
+msgstr "Obre externament"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/books.py
-#, fuzzy
-#| msgid "Downloading"
 msgid "Downloading…"
-msgstr "S'està descarregant"
+msgstr "S'està descarregant…"
 
 # seeded from jellyfin-web: Programs
 #: jellyfin_mpv_shim/mpvtk_browser/pages/books.py
-#, fuzzy
-#| msgid "Programs"
 msgid "Progress…"
-msgstr "Programes"
+msgstr "Progrés…"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/byname.py
 #: jellyfin_mpv_shim/mpvtk_browser/tile_renderer.py
-msgid "Nothing here yet."
+msgid "Nothing here."
 msgstr "Aquí encara no hi ha res."
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/comic.py
-#, fuzzy
-#| msgid "The recording could not be read."
 msgid "This comic could not be opened."
-msgstr "No s'ha pogut llegir l'enregistrament."
+msgstr "No s'ha pogut obrir aquest còmic."
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/comic.py
-#, fuzzy
-#| msgid "That user could not be renamed."
 msgid "This page could not be read."
-msgstr "No s'ha pogut reanomenar aquest usuari."
+msgstr "No s'ha pogut llegir aquesta pàgina."
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/comic.py
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
-#, fuzzy
-#| msgid "Moving the downloads failed."
 msgid "The download failed."
-msgstr "El trasllat de les descàrregues ha fallat."
+msgstr "Ha fallat la descàrrega."
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/comic.py
 msgid "Getting the comic…"
@@ -3580,7 +3724,7 @@ msgid "Runtime"
 msgstr "Temps d'execució"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/grid.py
-msgid "Critic Rating"
+msgid "Critics Rating"
 msgstr "Valoració de la crítica"
 
 # seeded from jellyfin-web: OptionRandom
@@ -3611,7 +3755,6 @@ msgstr "Filtre (%d)"
 
 # seeded from jellyfin-web: Filter
 #: jellyfin_mpv_shim/mpvtk_browser/pages/grid.py
-#, fuzzy
 msgid "Filter"
 msgstr "Filtre"
 
@@ -3785,7 +3928,7 @@ msgstr "Atura l'enregistrament"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/livetv.py
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
-msgid "Do Not Record"
+msgid "Do not record"
 msgstr "No ho enregistris"
 
 # seeded from jellyfin-web: LabelRecord
@@ -3796,7 +3939,7 @@ msgstr "Enregistra"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/livetv.py
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
-msgid "Record Series"
+msgid "Record series"
 msgstr "Enregistra la sèrie"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/livetv.py
@@ -3826,7 +3969,7 @@ msgstr "Artistes semblants"
 
 # seeded from jellyfin-web: HeaderInstantMix
 #: jellyfin_mpv_shim/mpvtk_browser/pages/music.py
-msgid "Instant Mix"
+msgid "Instant mix"
 msgstr "Mescla instantània"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/music.py
@@ -3835,7 +3978,7 @@ msgid "%d tracks"
 msgstr "%d pistes"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/music.py
-msgid "Album Artists"
+msgid "Album artists"
 msgstr "Artistes de l'àlbum"
 
 # seeded from jellyfin-web: Artists
@@ -3969,48 +4112,37 @@ msgstr ""
 "reproducció. Torna-ho a provar en una estona."
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
-#, fuzzy
-#| msgid "That user could not be renamed."
 msgid "This book could not be opened."
-msgstr "No s'ha pogut reanomenar aquest usuari."
+msgstr "No s'ha pogut obrir aquest llibre."
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
 msgid "Copy Paragraph"
 msgstr "Copia el paràgraf"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
-#, fuzzy
-#| msgid "Page"
 msgid "Copy Page"
-msgstr "Pàgina"
+msgstr "Copia la pàgina"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
 msgid "Copied the paragraph."
 msgstr "S'ha copiat el paràgraf."
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
-#, fuzzy
-#| msgid "Copied %d log lines."
 msgid "Copied the page."
-msgstr "S'han copiat %d línies de registre."
+msgstr "S'ha copiat la pàgina."
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
-#, fuzzy
-#| msgid "There is nothing to copy yet."
 msgid "There is nothing to copy."
-msgstr "Encara no hi ha res per a copiar."
+msgstr "No hi ha res a copiar."
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
-#, fuzzy
-#| msgid "Copying to the clipboard is not available."
 msgid "Copying is not available."
-msgstr "La còpia al porta-retalls no està disponible."
+msgstr "Copiar no està disponible."
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
-#, fuzzy
-#| msgid "Could not copy the log."
-msgid "Could not copy the text."
-msgstr "No s'ha pogut copiar el registre."
+#: jellyfin_mpv_shim/mpvtk_browser/settings/logs.py
+msgid "Could not copy"
+msgstr "No s'ha pogut copiar"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
 #: jellyfin_mpv_shim/mpvtk_browser/settings/logs.py
@@ -4019,32 +4151,24 @@ msgid "No clipboard available — saved to %s"
 msgstr "No hi ha cap porta-retalls disponible — desat a %s"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
-#, fuzzy
-#| msgid "Continuous"
 msgid "Contents"
-msgstr "Continu"
+msgstr "Continguts"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
-#, fuzzy
-#| msgid "Contacting the server…"
 msgid "Getting the book…"
-msgstr "S'està connectant al servidor…"
+msgstr "S'està obtenint el llibre…"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
-#, fuzzy
-#| msgid "The recording could not be read."
 msgid "This book could not be drawn."
-msgstr "No s'ha pogut llegir l'enregistrament."
+msgstr "No s'ha pogut renderitzar aquest llibre."
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
 msgid "Smaller text"
 msgstr "Text més petit"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
-#, fuzzy
-#| msgid "Large"
 msgid "Larger text"
-msgstr "Gran"
+msgstr "Text més gran"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
 msgid "Page colour"
@@ -4086,7 +4210,7 @@ msgid "Other"
 msgstr "Altres"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/search.py
-msgid "No results."
+msgid "No results found."
 msgstr "Sense resultats."
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/season.py
@@ -4111,10 +4235,11 @@ msgstr "No s'ha pogut carregar aquesta pàgina."
 msgid "On Now"
 msgstr "En curs"
 
+# seeded from jellyfin-web: TabLatest
 #: jellyfin_mpv_shim/mpvtk_browser/repository.py
-#, python-format
-msgid "Latest %s"
-msgstr "Darrer %s"
+#, python-brace-format
+msgid "Recently Added in {0}"
+msgstr "Afegit recentment a {0}"
 
 #: jellyfin_mpv_shim/mpvtk_browser/repository.py
 msgid "Upcoming Episodes"
@@ -4167,10 +4292,8 @@ msgid "Downloaded Shows"
 msgstr "Sèries descarregades"
 
 #: jellyfin_mpv_shim/mpvtk_browser/repository.py
-#, fuzzy
-#| msgid "Downloaded Shows"
 msgid "Downloaded Books"
-msgstr "Sèries descarregades"
+msgstr "Llibres descarregats"
 
 #: jellyfin_mpv_shim/mpvtk_browser/repository.py
 #, python-format
@@ -4215,12 +4338,38 @@ msgid "Show advanced settings"
 msgstr "Mostra la configuració avançada"
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/general.py
-msgid "Interface scale requires a restart."
-msgstr "Per a escalar la interfície cal reiniciar."
+#: jellyfin_mpv_shim/mpvtk_browser/settings/logs.py jellyfin_mpv_shim/tray.py
+msgid "Open Config Folder"
+msgstr "Obre la carpeta de configuració"
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/general.py
-msgid "Some changes take effect after restarting."
-msgstr "Alguns canvis prendran efecte després de reiniciar."
+msgid ""
+"Advanced MPV options go in mpv.conf, in this folder. MPV reads it at startup "
+"and these settings are applied afterwards, so most of them override it. "
+"Hardware Decoding is the exception: set hwdec there and this app leaves it "
+"alone."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/settings/general.py
+msgid "Requires restart"
+msgstr "Cal reiniciar"
+
+#: jellyfin_mpv_shim/mpvtk_browser/settings/general.py
+#, python-format
+msgid "No settings match \"%s\"."
+msgstr "No hi ha cap configuració que coincideixi amb \"%s\"."
+
+#: jellyfin_mpv_shim/mpvtk_browser/settings/general.py
+msgid ""
+"Only the General, Browse and Playback tabs are searched. Some settings are "
+"hidden until the setting they depend on is turned on."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/settings/general.py
+#, python-format
+msgid "Matches: %d. Pick a tab above to stop searching."
+msgstr ""
+"Coincidències: %d. Seleccioneu una pestanya de dalt per aturar la cerca."
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/general.py
 msgid "Move"
@@ -4246,6 +4395,8 @@ msgstr ""
 #, python-format
 msgid "Pinned by config: your mpv.conf sets hwdec=%s, which overrides this."
 msgstr ""
+"Fixat per la configuració: el vostre mpv.conf estableix hwdec=%s, que ho "
+"anul·la."
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/general.py
 #, python-format
@@ -4317,10 +4468,8 @@ msgstr ""
 "per Jellyfin Web."
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/home.py
-#, fuzzy
-#| msgid "Section %d"
 msgid "Sections"
-msgstr "Secció %d"
+msgstr "Seccions"
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/home.py
 msgid ""
@@ -4339,7 +4488,7 @@ msgid "Section %d"
 msgstr "Secció %d"
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/home.py
-msgid "Use episode images in Next Up and Continue Watching"
+msgid "Use episode images in 'Next Up' and 'Continue Watching' sections"
 msgstr ""
 "Fes servir imatges d'episodis a \"A continuació\" i \"Continueu mirant\""
 
@@ -4352,22 +4501,16 @@ msgstr ""
 "imatge d'un episodi pot fer malbé l'episodi que encara no s'ha vist."
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/home.py
-#, fuzzy
-#| msgid "Could not load the home screen layout."
 msgid "Could not load the home screen settings."
 msgstr "No s'ha pogut carregar la disposició de la pantalla d'inici."
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/home.py
-#, fuzzy
-#| msgid "Recording settings saved."
 msgid "Home screen settings saved."
-msgstr "S'ha desat la configuració d'enregistrament."
+msgstr "S'ha desat la configuració de la pantalla d'inici."
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/home.py
-#, fuzzy
-#| msgid "Could not save the home screen layout."
 msgid "Could not save the home screen settings."
-msgstr "No s'ha pogut desar la disposició de la pantalla d'inici."
+msgstr "No s'ha pogut desar la configuració de la pantalla d'inici."
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/home.py
 msgid "Home screen layout saved."
@@ -4384,7 +4527,6 @@ msgstr "General"
 
 # seeded from jellyfin-web: Browse
 #: jellyfin_mpv_shim/mpvtk_browser/settings/__init__.py
-#, fuzzy
 msgid "Browse"
 msgstr "Navega"
 
@@ -4398,14 +4540,14 @@ msgstr "Servidors i usuaris"
 msgid "Logs"
 msgstr "Registres"
 
+#: jellyfin_mpv_shim/mpvtk_browser/settings/__init__.py
+msgid "Search settings…"
+msgstr "Paràmetres de recerca…"
+
 # seeded from jellyfin-web: Copy
 #: jellyfin_mpv_shim/mpvtk_browser/settings/logs.py
 msgid "Copy"
 msgstr "Copia"
-
-#: jellyfin_mpv_shim/mpvtk_browser/settings/logs.py jellyfin_mpv_shim/tray.py
-msgid "Open Config Folder"
-msgstr "Obre la carpeta de configuració"
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/logs.py
 msgid "No log output captured yet."
@@ -4414,10 +4556,6 @@ msgstr "Encara no s'ha capturat cap sortida de registre."
 #: jellyfin_mpv_shim/mpvtk_browser/settings/logs.py
 msgid "There is nothing to copy yet."
 msgstr "Encara no hi ha res per a copiar."
-
-#: jellyfin_mpv_shim/mpvtk_browser/settings/logs.py
-msgid "Could not copy the log."
-msgstr "No s'ha pogut copiar el registre."
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/logs.py
 #, python-format
@@ -4536,30 +4674,33 @@ msgid "Album"
 msgstr "Àlbum"
 
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
-msgid "Play from Beginning"
+msgid "Play from beginning"
 msgstr "Reprodueix des de l'inici"
 
 # seeded from jellyfin-web: OptionPlayCount
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
-#, fuzzy
-#| msgid "Play Count"
-msgid "Play Next"
-msgstr "Nombre de reproduccions"
+msgid "Play next"
+msgstr "Reprodueix el següent"
+
+# seeded from jellyfin-web: Unplayed
+#: jellyfin_mpv_shim/mpvtk_browser/tiles.py
+msgid "Mark unplayed"
+msgstr "Marca com a no reproduït"
 
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
-msgid "Mark Unwatched"
-msgstr "Marca com a no vist"
+msgid "Mark played"
+msgstr "Marca com a reproduït"
 
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
-msgid "Mark Watched"
-msgstr "Marca com a vist"
+msgid "Add to playlist"
+msgstr "Afegeix a a la llista de reproducció"
 
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
-msgid "Remove from Playlist"
+msgid "Remove from playlist"
 msgstr "Elimina de la llista de reproducció"
 
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
-msgid "Remove from Collection"
+msgid "Remove from collection"
 msgstr "Elimina de la col·lecció"
 
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
@@ -4588,15 +4729,12 @@ msgstr "Minimitza"
 
 # seeded from jellyfin-web: LabelRestore
 #: jellyfin_mpv_shim/mpvtk_browser/window_chrome.py
-#, fuzzy
 msgid "Restore"
 msgstr "Restaura"
 
 #: jellyfin_mpv_shim/mpvtk_browser/window_chrome.py
-#, fuzzy
-#| msgid "Maximum"
 msgid "Maximize"
-msgstr "Màxim"
+msgstr "Maximitza"
 
 #: jellyfin_mpv_shim/mpvtk_browser/window_chrome.py
 msgid "Resize"
@@ -4618,6 +4756,21 @@ msgstr "Usuari"
 #: jellyfin_mpv_shim/mpvtk_browser/window_chrome.py
 msgid "Search…"
 msgstr "Cerca…"
+
+#: jellyfin_mpv_shim/mpvtk_browser/window_chrome.py
+#, python-format
+msgid "Restart to apply: %s"
+msgstr "Reinicia per aplicar: %s"
+
+# seeded from jellyfin-web: Restart
+#: jellyfin_mpv_shim/mpvtk_browser/window_chrome.py
+msgid "Restart Now"
+msgstr "Reinicia ara"
+
+#: jellyfin_mpv_shim/mpvtk_browser/window_chrome.py
+msgctxt "Restart banner"
+msgid "Later"
+msgstr "Més tard"
 
 #: jellyfin_mpv_shim/mpvtk_browser/window_chrome.py
 #, python-format
@@ -4667,14 +4820,12 @@ msgid "Transcode"
 msgstr "Transcodifica"
 
 #: jellyfin_mpv_shim/osc_bridge.py jellyfin_mpv_shim/video_profile.py
-#, fuzzy
-#| msgid "Use the default folder"
 msgid "Use the default"
-msgstr "Fes servir aquest directori per defecte"
+msgstr "Fes servir el predeterminat"
 
 #: jellyfin_mpv_shim/osc_bridge.py
-msgid "SyncPlay Enabled"
-msgstr "El SyncPlay està habilitat"
+msgid "SyncPlay enabled"
+msgstr "SyncPlay activat"
 
 #: jellyfin_mpv_shim/player.py
 msgid "Please wait, loading..."
@@ -4772,7 +4923,7 @@ msgstr "S'ha denegat l'accés a la biblioteca de SyncPlay."
 
 #: jellyfin_mpv_shim/syncplay.py
 #, python-brace-format
-msgid "{0}'s Group"
+msgid "{0}'s group"
 msgstr "Grup de {0}"
 
 #: jellyfin_mpv_shim/syncplay.py
@@ -4809,8 +4960,8 @@ msgstr "{0} ha marxat."
 
 #: jellyfin_mpv_shim/syncplay.py
 #, python-brace-format
-msgid "{0} is buffering."
-msgstr "{0} està emmagatzemant memòria intermèdia."
+msgid "{0} is buffering…"
+msgstr "{0} està emmagatzemant memòria intermèdia…"
 
 #: jellyfin_mpv_shim/tray.py
 msgid ""
@@ -4915,20 +5066,16 @@ msgid "ArtCNN High (C4F32)"
 msgstr "ArtCNN High (C4F32)"
 
 #: jellyfin_mpv_shim/video_profile.py
-#, fuzzy
-#| msgid "Default (auto)"
 msgid "Default (all media)"
-msgstr "Per defecte (automàtic)"
+msgstr "Per defecte (tot el contingut multimèdia)"
 
 #: jellyfin_mpv_shim/video_profile.py
 msgid "This Library"
 msgstr "Aquesta mediateca"
 
 #: jellyfin_mpv_shim/video_profile.py
-#, fuzzy
-#| msgid "To Series"
 msgid "This Series"
-msgstr "A les sèries"
+msgstr "Aquesta sèrie"
 
 #: jellyfin_mpv_shim/video_profile.py
 msgid "Not set"
@@ -4937,17 +5084,45 @@ msgstr "No establert"
 #: jellyfin_mpv_shim/video_profile.py
 #, python-brace-format
 msgid "{0}  <-- in effect"
-msgstr ""
+msgstr "{0}  <-- en ús"
 
 #: jellyfin_mpv_shim/video_profile.py
-#, fuzzy
-#| msgid "Video Playback Profiles"
 msgid "Video Playback Profile"
-msgstr "Perfils de reproducció de vídeo"
+msgstr "Perfil de reproducció de vídeo"
 
 #: jellyfin_mpv_shim/video_profile.py
 msgid "Select Shader Profile"
 msgstr "Seleccioneu el perfil d'ombres"
+
+#~ msgid "Discord Rich Presence. Takes effect after a restart."
+#~ msgstr "Discord Rich Presence. Té efecte després de reiniciar."
+
+#~ msgid "Liked"
+#~ msgstr "Agradat"
+
+#~ msgid "Cancel this recording?"
+#~ msgstr "Desitgeu cancel·lar aquest enregistrament?"
+
+#, fuzzy
+#~| msgid "Could not copy the log."
+#~ msgid "Could not copy the text."
+#~ msgstr "No s'ha pogut copiar el registre."
+
+#, python-format
+#~ msgid "Latest %s"
+#~ msgstr "Darrer %s"
+
+#~ msgid "Interface scale requires a restart."
+#~ msgstr "Per a escalar la interfície cal reiniciar."
+
+#~ msgid "Some changes take effect after restarting."
+#~ msgstr "Alguns canvis prendran efecte després de reiniciar."
+
+#~ msgid "Mark Unwatched"
+#~ msgstr "Marca com a no vist"
+
+#~ msgid "SyncPlay Enabled"
+#~ msgstr "El SyncPlay està habilitat"
 
 #~ msgid "All Genres"
 #~ msgstr "Tots els gèneres"

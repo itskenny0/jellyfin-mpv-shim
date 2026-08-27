@@ -61,7 +61,7 @@ def _tree():
         # A Menu is what emits `rh`, its row height. That field used to
         # ship as "ih" and silently inherited the img exclusion, so the
         # tree must keep exercising it.
-        Menu("menu", ["Play", "Mark Watched", "Delete"], x=10, y=20,
+        Menu("menu", ["Play", "Mark played", "Delete"], x=10, y=20,
              size=17),
         # A Scroll is what emits cw/ch.
         Scroll(Column([Text("row %d" % i, size=16) for i in range(20)],
@@ -209,9 +209,13 @@ class StripStoreScaleTest(unittest.TestCase):
         scaling.set_scale(1.0)
 
     def _store(self):
+        import shutil
         import tempfile
         from jellyfin_mpv_shim.mpvtk_browser.strips import StripStore
-        return StripStore(cache_dir=tempfile.mkdtemp(prefix="scaletest-"))
+
+        cache = tempfile.mkdtemp(prefix="scaletest-")
+        self.addCleanup(shutil.rmtree, cache, ignore_errors=True)
+        return StripStore(cache_dir=cache)
 
     def test_a_strip_bitmap_matches_its_logical_footprint(self):
         from jellyfin_mpv_shim.mpvtk_browser.strips import POSTER_GEOM, Tile
