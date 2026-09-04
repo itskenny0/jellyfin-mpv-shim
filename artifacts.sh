@@ -1,5 +1,7 @@
 #!/bin/bash
-mkdir -p publish publish/Installer publish/InstallerLegacy publish/Debug publish/Flatpak publish/Portable
+# No InstallerLegacy: the LEGACY32 build was dropped -- see docs/packaging.md
+# section 1. LEGACY64 is a different thing and lands in publish/Installer.
+mkdir -p publish publish/Installer publish/Debug publish/Flatpak publish/Portable
 version=$(cat jellyfin_mpv_shim/constants.py | grep '^CLIENT_VERSION' | cut -d '"' -f 2)
 
 # Resolved on first use, like gen_pkg.sh's copy: "python3" is not on PATH
@@ -52,7 +54,7 @@ PYTHON_EOF
 
 function make_portable {
     # $1: build variant -- picks the file name and the one paragraph that
-    #     differs between the four Windows builds, which is the CPU the
+    #     differs between the three Windows builds, which is the CPU the
     #     payload needs.
     #
     # The payload is dist/run, byte for byte what "Jellyfin MPV Shim.iss"
@@ -74,9 +76,6 @@ function make_portable {
   machines the standard one refuses; if yours is from 2015 or later,
   prefer that."
             ;;
-        legacy32)
-            requires="32-bit or 64-bit Windows on any x86 CPU."
-            ;;
         arm64)
             requires="Windows on ARM (ARM64) -- a Snapdragon/Surface Pro X class machine.
   Not for x64 PCs: those emulate this well enough to launch it and then
@@ -84,7 +83,7 @@ function make_portable {
             ;;
         *)
             echo "artifacts.sh portable: unknown variant '$variant'" >&2
-            echo "Expected one of: win64 legacy64 legacy32 arm64" >&2
+            echo "Expected one of: win64 legacy64 arm64" >&2
             return 1
             ;;
     esac
@@ -169,9 +168,6 @@ if [[ "$1" == "standard" ]]
 then
     cp dist/jellyfin-mpv-shim_version_installer.exe publish/Installer/jellyfin-mpv-shim_${version}_installer.exe || exit 1
     #mv dist/run publish/Debug/ || exit 1
-elif [[ "$1" == "legacy" ]]
-then
-    cp dist/jellyfin-mpv-shim_version_installer.exe publish/InstallerLegacy/jellyfin-mpv-shim_${version}_LEGACY32_installer.exe || exit 1
 elif [[ "$1" == "legacy64" ]]
 then
     cp dist/jellyfin-mpv-shim_version_installer.exe publish/Installer/jellyfin-mpv-shim_${version}_LEGACY64_installer.exe || exit 1
@@ -180,7 +176,7 @@ then
     cp dist/jellyfin-mpv-shim_version_installer.exe publish/Installer/jellyfin-mpv-shim_${version}_ARM64_installer.exe || exit 1
 elif [[ "$1" == "portable" ]]
 then
-    # $2 is the build variant: win64 | legacy64 | legacy32 | arm64
+    # $2 is the build variant: win64 | legacy64 | arm64
     make_portable "$2" || exit 1
 elif [[ "$1" == "flatpak" ]]
 then

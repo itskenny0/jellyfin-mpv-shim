@@ -6,9 +6,9 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-08-22 23:24-0400\n"
-"PO-Revision-Date: 2026-08-26 19:06+0000\n"
-"Last-Translator: Voranto <lucasiegel9@gmail.com>\n"
+"POT-Creation-Date: 2026-08-30 22:19-0400\n"
+"PO-Revision-Date: 2026-09-02 16:00+0000\n"
+"Last-Translator: ern3stoGH <ern3sto@gmail.com>\n"
 "Language-Team: Spanish <https://translate.jellyfin.org/projects/jellyfin/"
 "jellyfin-mpv-shim/es/>\n"
 "Language: es\n"
@@ -1262,16 +1262,12 @@ msgid "Downloads"
 msgstr "Descargas"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-#, fuzzy
-#| msgid "Remove Server"
 msgid "Download Tuning"
-msgstr "Eliminar servidor"
+msgstr "Configuracion de Descarga"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-#, fuzzy
-#| msgid "No player controls"
 msgid "Player Controls"
-msgstr "Sin controles del reproductor"
+msgstr "Controles del reproductor"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
@@ -1288,10 +1284,8 @@ msgid "Video Enhancement"
 msgstr "Mejora de vídeo"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-#, fuzzy
-#| msgid "Seek to Skip Credits"
 msgid "Skip Intro / Credits"
-msgstr "Solicitar omitir créditos"
+msgstr "Saltear introducciones / créditos"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Advanced"
@@ -1310,10 +1304,8 @@ msgid "On"
 msgstr "Activado"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-#, fuzzy
-#| msgid "Advanced"
 msgid "Copy (advanced)"
-msgstr "Avanzado"
+msgstr "Copiar (avanzado)"
 
 # seeded from jellyfin-web: Off
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
@@ -1322,7 +1314,7 @@ msgstr "Apagado"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Smooth Motion"
-msgstr ""
+msgstr "Movimiento suave"
 
 # seeded from jellyfin-web: MediaInfoRefFrames
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
@@ -1331,19 +1323,19 @@ msgstr "Mezclar fotogramas"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Smooth (high quality)"
-msgstr ""
+msgstr "Suavidad ( alta calidad )"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Light (live action)"
-msgstr ""
+msgstr "Ligero ( acción real )"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Standard (animation)"
-msgstr ""
+msgstr "Estándar ( animación )"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Strong"
-msgstr ""
+msgstr "Fuerte"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Automatic (MPV decides)"
@@ -1351,7 +1343,7 @@ msgstr "Automático (MPV decide)"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "BT.2390 (reference)"
-msgstr ""
+msgstr "BT.2390 ( referencia )"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "BT.2446a"
@@ -1406,6 +1398,10 @@ msgstr "Interfaz MPV con miniaturas"
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "MPV built-in default"
 msgstr "Configuración por defecto de MPV"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Custom OSC"
+msgstr "OSC personalizado"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "No player controls"
@@ -2068,8 +2064,18 @@ msgstr ""
 msgid ""
 "MPV keybinds are used by default. Press ENTER to drive the player controls "
 "by keyboard. \"No player controls\" leaves playback bare; the library, the "
-"keyboard shortcuts and the menu key still work."
+"keyboard shortcuts and the menu key still work. Choose \"Custom OSC\" when "
+"you have installed your own OSC script: it turns MPV's own off and gives the "
+"library a solid background, so the script's idle screen cannot show through "
+"it."
 msgstr ""
+"De forma predeterminada se utilizan las combinaciones de teclas de MPV. "
+"Presiona ENTER para controlar el reproductor mediante el teclado. “Sin "
+"controles del reproductor” deja la reproducción sin controles; la "
+"biblioteca, los atajos de teclado y la tecla de menú siguen funcionando. "
+"Elegí “OSC personalizado” cuando hayas instalado tu propio script OSC: "
+"desactiva el OSC propio de MPV y le da a la biblioteca un fondo sólido, para "
+"que la pantalla inactiva del script no se vea a través de ella."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
@@ -3258,7 +3264,9 @@ msgstr ""
 msgid ""
 "Deleting this item will delete it from both the file system and your media "
 "library. Are you sure you wish to continue?"
-msgstr "Eliminar este elemento lo eliminará tanto del sistema de archivos como de tu biblioteca multimedia. ¿Estás seguro de que deseas continuar?"
+msgstr ""
+"Eliminar este elemento lo eliminará tanto del sistema de archivos como de tu "
+"biblioteca multimedia. ¿Estás seguro de que deseas continuar?"
 
 #: jellyfin_mpv_shim/mpvtk_browser/item_actions.py
 #, python-format
@@ -4658,7 +4666,9 @@ msgstr ""
 # seeded from jellyfin-web: UseEpisodeImagesInNextUp
 #: jellyfin_mpv_shim/mpvtk_browser/settings/home.py
 msgid "Use episode images in 'Next Up' and 'Continue Watching' sections"
-msgstr "Utilizar las imágenes de los episodios en las secciones \"A continuación\" y \"Seguir viendo\""
+msgstr ""
+"Utilizar las imágenes de los episodios en las secciones \"A continuación\" y "
+"\"Seguir viendo\""
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/home.py
 msgid ""

@@ -6,9 +6,9 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-08-22 23:24-0400\n"
-"PO-Revision-Date: 2026-08-25 10:41+0000\n"
-"Last-Translator: Gargotaire <gargots@gmail.com>\n"
+"POT-Creation-Date: 2026-08-30 22:19-0400\n"
+"PO-Revision-Date: 2026-08-31 09:07+0000\n"
+"Last-Translator: Andreu Punsola Soler <andreu4ps@gmail.com>\n"
 "Language-Team: Catalan <https://translate.jellyfin.org/projects/jellyfin/"
 "jellyfin-mpv-shim/ca/>\n"
 "Language: ca\n"
@@ -1397,6 +1397,10 @@ msgid "MPV built-in default"
 msgstr "Configuració per defecte de MPV"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Custom OSC"
+msgstr "OSC personalitzat"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "No player controls"
 msgstr "Sense controls del reproductor"
 
@@ -1736,7 +1740,7 @@ msgstr "Mostra el que esteu mirant a Discord"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Interface Scale"
-msgstr "Escala de la interfície"
+msgstr "Redimensiona la interfície"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Text size"
@@ -1891,12 +1895,22 @@ msgid ""
 "with SDL2 gamepad support; if yours lacks it this setting is ignored and the "
 "log says so. Any button can be reassigned in your input.conf."
 msgstr ""
+"Moveu-vos amb el d-pad o el joystick esquerre, cerqueu amb el joystick dret, "
+"els botons laterals per anar a la pàgina, Inici per anar al menú. Un "
+"controlador no és sensible al focus, de manera que arribarà a aquesta "
+"aplicació fins i tot quan hi hagi una altra finestra al davant. Necessita un "
+"mpv integrat amb compatibilitat amb gamepad SDL2; si el vostre no en té, "
+"aquesta configuració s'ignora i el registre ho indica. Qualsevol botó es pot "
+"reassignar al fitxer input.conf."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
 "Turn this on for a controller whose A button is on the right rather than at "
 "the bottom (Switch Pro, most 8BitDo pads)."
 msgstr ""
+"Activeu aquesta opció per a un controlador que tingui el botó A a la dreta "
+"en comptes de a la part inferior (Switch Pro, la majoria dels controladors "
+"8BitDo)."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
@@ -1933,6 +1947,12 @@ msgid ""
 "player's settings menu, which lasts until you return to the library. Needs "
 "MPV 0.38 or newer."
 msgstr ""
+"Desentrellaça el vídeo que el fitxer diu que és entrellaçat. Desactivat per "
+"defecte, com en el mateix MPV: la marca no és fiable en cap direcció, i "
+"desentrellaçar el vídeo progressiu suavitza una imatge que estava bé. Per a "
+"forçar-ho per a un fitxer que estigui entrellaçat sense dir-ho, feu servir "
+"Desentrellaça al menú de configuració del reproductor, que funcionarà fins "
+"que torneu a la biblioteca. Requereix MPV 0.38 o més recent."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
@@ -1944,6 +1964,15 @@ msgid ""
 "if you set the deband options in mpv.conf yourself — Off writes nothing at "
 "all, so your values are left alone."
 msgstr ""
+"Suavitza els blocs que apareixen en els degradats - cels, escenes fosques, "
+"esvaïments. L'animació i l'anime se'n beneficien més, perquè els degradats "
+"plans representen la major part de la imatge; l'acció en directe no es veu "
+"afectada en cap cas, tot i que una configuració forta pot suavitzar els "
+"detalls realment fins. Costa feina de la GPU independentment del contingut, "
+"cosa que val la pena saber en una màquina petita o antiga. Deixeu-ho "
+"desactivat si definiu les opcions de banda desactivada a mpv.conf vosaltres "
+"mateixos: desactivat no escriu res en absolut, de manera que els vostres "
+"valors es deixen com estan."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
@@ -1953,6 +1982,12 @@ msgid ""
 "is the reference curve, and Clip is what to try if highlights look grey "
 "rather than bright."
 msgstr ""
+"Com s'adapta el vídeo HDR a una pantalla SDR. Això no fa res quan es "
+"visualitza contingut HDR a una pantalla HDR, perquè no es produeix cap "
+"mapatge tonal que canviï. Deixeu-ho en Automàtic tret que les pel·lícules "
+"HDR es vegin aparentment malament; BT.2390 és la corba de referència i Clip "
+"és el que heu de provar si les zones destacades semblen grises en lloc de "
+"brillants."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
@@ -1961,6 +1996,10 @@ msgid ""
 "files and does not use up your shader profile, so it is the thing to try "
 "before the shader pack below."
 msgstr ""
+"L'alta qualitat aplica les mateixes opcions que el preajust d'alta qualitat "
+"propi de MPV: millor escalat i gestió HDR, amb un cert cost de GPU. No "
+"necessita fitxers de shader i no utilitza el vostre perfil de shader, així "
+"que és el que cal provar abans del paquet de shaders següent."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
@@ -1969,6 +2008,12 @@ msgid ""
 "this if playback keeps stopping for buffering. Larger buffers use more "
 "memory and make the first few seconds of a file slower to start."
 msgstr ""
+"Amb quina antelació a la reproducció cal llegir. El valor per defecte de MPV "
+"és d'un segon, que és curt per a un servidor al qual s'hi arriba per "
+"Internet o amb una connexió lenta; augmenteu-ho si la reproducció s'atura "
+"constantment per emmagatzemar en memòria intermèdia. Les memòries "
+"intermèdies més grans utilitzen més memòria i fan que els primers segons "
+"d'un fitxer s'iniciïn més lentament."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
@@ -1977,6 +2022,10 @@ msgid ""
 "display. May cause dropped frames if your displays have mismatched frame "
 "rates."
 msgstr ""
+"Fusió de fotogrames (fusiona fotogrames, no és el mateix que SVP/DLSS/"
+"framegen). Redueix les vibracions causades per la freqüència d'imatges no "
+"coincident entre el contingut i la pantalla. Pot causar pèrdues de "
+"fotogrames si les pantalles tenen freqüències no coincidents d'imatges."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
@@ -2049,10 +2098,18 @@ msgid ""
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
+#, fuzzy
+#| msgid ""
+#| "MPV keybinds are used by default. Press ENTER to drive the player "
+#| "controls by keyboard. \"No player controls\" leaves playback bare; the "
+#| "library, the keyboard shortcuts and the menu key still work."
 msgid ""
 "MPV keybinds are used by default. Press ENTER to drive the player controls "
 "by keyboard. \"No player controls\" leaves playback bare; the library, the "
-"keyboard shortcuts and the menu key still work."
+"keyboard shortcuts and the menu key still work. Choose \"Custom OSC\" when "
+"you have installed your own OSC script: it turns MPV's own off and gives the "
+"library a solid background, so the script's idle screen cannot show through "
+"it."
 msgstr ""
 "Per defecte, s'utilitzen les combinacions de tecles MPV. Pitgeu RETORN per a "
 "controlar el reproductor mitjançant el teclat. \"Sense controls del "
@@ -2162,6 +2219,9 @@ msgid ""
 "gaps keeps the page margins the same on every screen size; centring keeps "
 "the covers evenly spaced and moves both margins instead."
 msgstr ""
+"On acaba l'amplada que no fa servir un nombre sencer de pòsters. Ampliar els "
+"espais manté els marges de la pàgina iguals en totes les mides de pantalla; "
+"centrar els pòsters els manté espaiats uniformement, movent els dos marges."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
@@ -2169,6 +2229,9 @@ msgid ""
 "client does. It shows more of the artwork without taking any more vertical "
 "space."
 msgstr ""
+"Executa el fons d'una pàgina de detalls fins a les vores de la finestra, tal "
+"com fa el client web. Mostra més il·lustracions sense ocupar més espai "
+"vertical."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Overrides the theme's cover size. Also on the View menu of any library."
@@ -2202,29 +2265,21 @@ msgstr ""
 "es mogui el cursor per sobre\"."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-#, fuzzy
-#| msgid ""
-#| "During playback only — in the library those buttons stay Back and "
-#| "Forward. Off by default because they are easy to hit by accident on some "
-#| "mice. Takes effect after a restart."
 msgid ""
 "During playback only; in the library those buttons stay Back and Forward. "
 "Off by default because they are easy to hit by accident on some mice."
 msgstr ""
-"Només durant la reproducció — a la biblioteca es queden els botons Endavant "
-"i Enrere. Desactivats per defecte perquè en alguns ratolins és fàcil pitjar-"
-"los per accident. Té efecte després de reiniciar."
+"Només durant la reproducció; a la biblioteca es queden els botons Endavant i "
+"Enrere. Desactivats per defecte perquè en alguns ratolins és fàcil pitjar-"
+"los per accident."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-#, fuzzy, no-python-format
-#| msgid ""
-#| "Takes effect after a restart. \"Follow display\" uses the scale your "
-#| "desktop reports, which is 100% on X11."
+#, no-python-format
 msgid ""
 "\"Follow display\" uses the scale your desktop reports, which is 100% on X11."
 msgstr ""
-"Té efecte després de reiniciar. \"Disposició següent\" fa servir l'escala "
-"que informa el vostre escriptori que en X11 és del 100%."
+"\"Disposició següent\" fa servir l'escala que informa el vostre escriptori "
+"que en X11 és del 100%."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
@@ -2240,6 +2295,9 @@ msgid ""
 "Nothing renders smaller than this, whatever Text Size works out to. Raises "
 "the smallest labels without enlarging headings, which a percentage cannot do."
 msgstr ""
+"Res no es renderitza més petit que això, independentment de la mida del "
+"text. Augmenta les etiquetes més petites sense ampliar els encapçalaments, "
+"cosa que un percentatge no pot fer."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
@@ -2250,11 +2308,6 @@ msgstr ""
 "decideixin. Escolliu un mode només si esteu enviant l'àudio a un receptor."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-#, fuzzy
-#| msgid ""
-#| "Audio your receiver can't be sent directly is encoded to AC3, which is "
-#| "the only way surround fits down an optical cable. Turn this off if the "
-#| "encoder causes audio delay — those tracks become stereo instead."
 msgid ""
 "Audio your receiver cannot be sent directly is encoded to AC3, the only way "
 "surround fits down an optical cable. Turn this off if the encoder causes "
@@ -2262,7 +2315,7 @@ msgid ""
 msgstr ""
 "L'àudio que el vostre receptor no pot rebre directament es codifica com a "
 "AC3, que és l'única forma de so envolvent per un cable òptic. Desactiveu-ho "
-"si el codificador provoca un retard de l'àudio — aquestes pistes passaran a "
+"si el codificador provoca un retard de l'àudio; aquestes pistes passaran a "
 "ser en estèreo."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
@@ -2286,12 +2339,16 @@ msgid ""
 "In pixels, before interface scaling. The A- and A+ buttons in the reader "
 "change this too."
 msgstr ""
+"En píxels, previ a l'escalat d'interfície. Els botons A- i A+ del lector "
+"també ho canvien."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
 "How a comic page is fitted to the window when you open it. The reader's own "
 "buttons change this too."
 msgstr ""
+"Com s'adapta una pàgina de còmic a la finestra quan l'obres. Els botons del "
+"lector també canvien això."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
@@ -2649,6 +2706,9 @@ msgid ""
 "shadows the ones whose own outline is white. Off puts the theme's card "
 "colour behind them instead, with no shadows."
 msgstr ""
+"Cobreix els logotips transparents amb la placa de llum per a la qual van ser "
+"dibuixats i ombreja aquells que tenen el contorn blanc. Desactivat posa el "
+"color temàtic de la carta darrere, sense ombres."
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
 msgid "Notice"
@@ -2686,6 +2746,10 @@ msgid ""
 "shows you a number for — so there is nothing meaningful to set by hand. It "
 "is still read from the server and shown above."
 msgstr ""
+"%s registra la teva posició com una posició de lector de llibres "
+"electrònics, per a la qual cap aplicació et mostra un número, de manera que "
+"no hi ha res significatiu per definir manualment. Encara es llegeix des del "
+"servidor i es mostra a sobre."
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
 #, python-format
@@ -4349,6 +4413,10 @@ msgid ""
 "Hardware Decoding is the exception: set hwdec there and this app leaves it "
 "alone."
 msgstr ""
+"Les opcions avançades de MPV van a mpv.conf, en aquesta carpeta. MPV les "
+"llegeix a l'inici i aquests paràmetres s'apliquen posteriorment, de manera "
+"que la majoria els anul·len. La descodificació de maquinari és l'excepció: "
+"configureu hwdec allà i aquesta aplicació ho deixa estar."
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/general.py
 msgid "Requires restart"
@@ -4364,6 +4432,8 @@ msgid ""
 "Only the General, Browse and Playback tabs are searched. Some settings are "
 "hidden until the setting they depend on is turned on."
 msgstr ""
+"Només es cerquen les pestanyes General, Navega i Reproducció. Alguns "
+"paràmetres s'oculten fins que s'activa el paràmetre del qual depenen."
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/general.py
 #, python-format
@@ -4476,6 +4546,8 @@ msgid ""
 "The rows the home screen shows, in order. Sections this app cannot draw are "
 "left as your web client set them."
 msgstr ""
+"Les files que mostra la pantalla d'inici, en ordre. Les seccions que aquesta "
+"aplicació no pot dibuixar es deixen tal com les ha definit el client web."
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/home.py
 #, python-format
@@ -4969,12 +5041,19 @@ msgid ""
 "KStatusNotifierItem Support\" extension to get one, or turn on \"Allow "
 "Background\" in Settings to run without a window anyway."
 msgstr ""
+"El GNOME no dibuixa una safata del sistema pel seu compte. Instal·leu "
+"l'extensió \"AppIndicator and KStatusNotifierItem Support\" per obtenir-ne "
+"una o activeu \"Permet rerefons\" a Configuració per executar-se sense una "
+"finestra de totes maneres."
 
 #: jellyfin_mpv_shim/tray.py
 msgid ""
 "No system tray is running on this desktop. Turn on \"Allow Background\" in "
 "Settings to run without a window anyway."
 msgstr ""
+"No s'està executant cap safata del sistema en aquest escriptori. Activeu "
+"\"Permetre el rerefons\" a Configuració per executar-lo sense una finestra "
+"de totes maneres."
 
 #: jellyfin_mpv_shim/tray.py
 msgid "Show Library Browser"
