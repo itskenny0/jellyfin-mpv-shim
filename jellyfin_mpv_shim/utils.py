@@ -39,6 +39,61 @@ class Timer(object):
         return (datetime.now() - self.started).total_seconds()
 
 
+
+#: Containers that hold audio but carry no MediaType of their own.
+#: A music PLAYLIST is deliberately absent: it *does* carry one, computed by
+#: the server from its contents (PlaylistManager.cs sets MediaType.Audio or
+#: .Video), so `item_is_audio` already answers for it -- and a hardcoded list
+#: is what got this wrong.
+_AUDIO_CONTAINERS = ("MusicAlbum", "MusicArtist", "MusicGenre")
+
+
+def launches_as_audio(item, collection_type=None, first=None):
+    """Whether starting ``item`` should keep the library on screen with the
+    now-playing bar, instead of handing the window to a video.
+
+    The browser picks browse mode or HUD mode from this, and HUD mode's
+    auto-hide calls ``ui_suspend`` -- so a wrong answer does not misplace a
+    bar, it **blanks the library** the moment the pointer leaves.
+
+    ``first`` is the entry that will actually start, and **it wins outright**
+    when the caller has it. A container's own label is a summary and can be
+    wrong: a playlist can arrive looking like video while holding music [iw],
+    because the server derives `Playlist.MediaType` from the contents and the
+    two can disagree by the time the DTO reaches us. It is also the only
+    answer that is right for a MIXED playlist, where what is queued first is
+    what ends up on screen.
+
+    Without it: the item's own MediaType, then the containers that carry
+    none, then the library it came from. All three are guesses, and the
+    playstate that follows corrects them -- this only decides whether the
+    user sees a flash first.
+    """
+    item = item or {}
+    if first is not None:
+        return item_is_audio(first)
+    if item_is_audio(item):
+        return True
+    if item.get("Type") in _AUDIO_CONTAINERS:
+        return True
+    return (collection_type or item.get("CollectionType")) == "music"
+
+
+def item_is_audio(item):
+    """Whether a Jellyfin item is audio, from its metadata alone.
+
+    **The server is not consistent about which field carries it**, so both
+    are checked -- and a site testing only `Type` gets an *audiobook* wrong
+    (`Type="AudioBook"`, `MediaType="Audio"`), which is how one of these
+    launched down the video branch and handed the window away.
+
+    Here rather than in `player`: the browser asks it at launch time and
+    importing `player` builds an mpv.
+    """
+    item = item or {}
+    return item.get("MediaType") == "Audio" or item.get("Type") == "Audio"
+
+
 def synchronous(tlockname: str):
     """
     A decorator to place an instance based lock around a method.
@@ -103,6 +158,45 @@ def is_local_domain(client: "JellyfinClient_type"):
             exc_info=True,
         )
         return False
+
+
+#: Ports a URL need not spell out. `https://h` and `https://h:443` are one
+#: origin to a browser and to Jellyfin, and comparing raw ports made them two
+#: -- so a sidecar on our own server, written with its port, was classified as
+#: somebody else's and then got neither the header nor a token in its url.
+_DEFAULT_PORTS = {"http": 80, "https": 443, "ws": 80, "wss": 443}
+
+
+def _origin(url):
+    """``(scheme, host, port)`` with the default port filled in, or None."""
+    parts = urllib.parse.urlparse(url)
+    if not parts.hostname:
+        return None
+    return (parts.scheme, parts.hostname,
+            parts.port or _DEFAULT_PORTS.get(parts.scheme))
+
+
+def same_origin(url, server):
+    """Whether ``url`` is on the same host as ``server``.
+
+    Scheme and port count: an http URL is not the same origin as the https
+    server we authenticated to, and sending a bearer token over the first
+    would hand it to anyone on the path.
+
+    One implementation, used by both the sync downloader and the player's
+    mpv header. It lived in sync/manager.py, where its own comment predicted
+    the player's defect: "'true by construction today' is exactly what stops
+    being true when someone threads a server-supplied path through one of
+    these."
+    """
+    try:
+        mine, theirs = _origin(server), _origin(url)
+    except Exception:
+        # Includes the malformed port: `urlparse` is lazy, so `.port` raises
+        # here and not at the parse. Answering False is failing closed --
+        # every caller treats "not ours" as "send it no credential".
+        return False
+    return mine is not None and theirs == mine
 
 
 def mpv_color_to_plex(color: str):

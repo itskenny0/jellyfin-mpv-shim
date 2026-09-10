@@ -13,6 +13,7 @@ import logging
 
 
 from ..i18n import _, _p
+from ..utils import launches_as_audio
 from ..mpvtk.widgets import Menu
 from . import components
 from .repository import PLAYABLE_TYPES, PLAYLIST_SUPPORTED_TYPES
@@ -231,7 +232,11 @@ class TilesMixin:
                 # pause_stills=False for the same reason Play All has it: the
                 # gesture means "run it", and a queue that opens on a photo
                 # would otherwise sit paused on frame one.
-                self._actions.play_list(ids, server, 0, pause_stills=False)
+                # Same rule, second site: a music library's Play All sent
+                # no `audio` at all, so it defaulted to video.
+                self._actions.play_list(
+                    ids, server, 0, pause_stills=False,
+                    audio=launches_as_audio(item, ctype))
             else:
                 self.set_status(_("There is nothing here to play."))
 
@@ -310,6 +315,28 @@ class TilesMixin:
             # queue can empty between the menu being drawn and pressed.
             if self._is_playing():
                 out.append((_("Play next"), "queue_play_next", "queuenext"))
+        # jellyfin-web's card has three hit regions -- the play chip, the
+        # image, and the series title -- and ours has the first two: our
+        # captions are BAKED into the strip bitmap, so the series name an
+        # episode tile already draws (components.episode_subtitle) is not a
+        # node anything can click. This is the reachable version of that
+        # third region (#719).
+        #
+        # Gated on SeriesId rather than on Type == "Episode": a Season
+        # carries one too, and "go up to the show" is as wanted from a
+        # season tile. The detail page gates on Episode only because that
+        # is the one type it renders.
+        #
+        # Suppressed when the show is already the page you are on, where
+        # the entry would navigate to where you are.
+        #
+        # Same verb and icon as `pages/detail.py`'s button, deliberately:
+        # gettext keys on the English, so a second spelling would be a
+        # second entry for every translator to find.
+        if (item.get("SeriesId")
+                and not (self.route.get("kind") == "series"
+                         and self.route.get("item_id") == item["SeriesId"])):
+            out.append((_("Go to Series"), "movie", "goseries"))
         if t in self.MENU_WATCHED:
             out.append((_("Mark unplayed") if watched
                         else _("Mark played"), "check", "watched"))
@@ -412,6 +439,10 @@ class TilesMixin:
             self._close_menu()
             self._open_add_to(item)
             return
+        elif action == "goseries":
+            self._close_menu()
+            self._go_to_series(item, server)
+            return
         elif action == "read":
             self._close_menu()
             self._menu_read(item, server)
@@ -445,6 +476,18 @@ class TilesMixin:
             self._live_menu_action(action, item, server)
             return
         self._close_menu()
+
+    def _go_to_series(self, item, server):
+        """Open the show an episode or season belongs to (#719).
+
+        The same route `pages/detail.py`'s "Go to Series" button builds, so
+        the two doors land on the same page -- and `SeriesName` for the
+        title, because the route's title is what the top bar shows before
+        the series DTO has loaded.
+        """
+        self.navigate({"kind": "series", "server": server,
+                       "item_id": item["SeriesId"],
+                       "title": item.get("SeriesName", "")})
 
     def _menu_read(self, item, server):
         """Open a book from its tile.
@@ -585,7 +628,20 @@ class TilesMixin:
         self.run_async(work, done, ep, on_error=failed)
 
     def _resolve_play_ids(self, item, server, parent_id=None):
-        """The item ids "Play"/"Add to play queue" should act on.
+        """Ids only, for callers that queue without deciding a mode."""
+        return [i.get("Id") for i in
+                self._resolve_play_items(item, server, parent_id)
+                if i.get("Id")]
+
+    def _resolve_play_items(self, item, server, parent_id=None):
+        """The item DTOs "Play"/"Add to play queue" should act on.
+
+        **DTOs, not ids, because the container lies.** A playlist's own
+        `MediaType` is computed by the server from its contents, and a
+        playlist can arrive looking like video while holding music [iw] --
+        so the only reliable answer to "is this launch audio" is the first
+        thing actually being queued. It is also the right answer for a
+        MIXED playlist, where what starts is what decides.
 
         A music container (album/artist/playlist/series) is not itself a
         playable item — queueing or playing its own id does nothing, which
@@ -600,25 +656,60 @@ class TilesMixin:
             return []
         try:
             if t == "MusicAlbum":
-                return [i.get("Id")
-                        for i in self.source.get_album_tracks(server, iid)]
+                return list(self.source.get_album_tracks(server, iid))
             if t == "MusicArtist":
-                return [i.get("Id")
-                        for i in self.source.get_artist_songs(server, iid)]
+                return list(self.source.get_artist_songs(server, iid))
             if t == "Playlist":
-                return [i.get("Id") for i in
+                return [i for i in
                         self.source.get_playlist_items(server, iid)
                         if i.get("Type") in PLAYLIST_SUPPORTED_TYPES]
             if t == "MusicGenre":
-                return [i.get("Id") for i in self.source.get_genre_songs(
-                    server, parent_id, iid)]
-            if t in ("Series", "Season"):
-                return [i.get("Id") for i in
-                        self.source.get_series_queue(server, iid)]
+                return list(self.source.get_genre_songs(
+                    server, parent_id, iid))
+            if t == "Season":
+                return list(self._season_queue(item, server))
+            if t == "Series":
+                return list(self.source.get_series_queue(server, iid))
         except Exception:
             log.warning("could not resolve %s for playback", t, exc_info=True)
             return []
-        return [iid]
+        return [item]
+
+    def _season_queue(self, item, server):
+        """A season's episodes, in order. Runs off the loop thread.
+
+        **A Season is not a Series id.** This used to go through
+        `get_series_queue`, which asks `Shows/{id}/Episodes` -- and a season
+        id there is not a series, so the server answered with nothing, and
+        `_menu_play`'s empty-result branch fell through to `_open_item`. The
+        play chip on a season opened the season, which is #720.
+        """
+        series_id = item.get("SeriesId")
+        if not series_id:
+            # Nothing to scope the query by. Better an empty queue (the
+            # caller says so) than the whole show under a season's button.
+            log.warning("season %s carries no SeriesId", item.get("Id"))
+            return []
+        return self.source.get_season_queue(server, series_id, item.get("Id"))
+
+    @staticmethod
+    def _first_unplayed(items):
+        """Index of the first unwatched entry, or 0 if they all are.
+
+        jellyfin-web's rule for a season's Play button
+        (`playbackmanager.js`, `getSeriesOrSeasonPlaybackPromise`): a season
+        queues WHOLE and starts at the first unplayed episode. Deliberately
+        not Next Up -- web skips that lookup when a season is named, because
+        "play this season" and "carry on with this show" are different
+        questions and only the second one may leave the season.
+
+        Web spells the fallback `StartIndex || seasonStartIndex || 0`, which
+        works only because index 0 is falsy; this returns the real index.
+        """
+        for i, e in enumerate(items or ()):
+            if not ((e.get("UserData") or {}).get("Played")):
+                return i
+        return 0
 
     def _menu_play(self, item, server, resume=True):
         t = item.get("Type")
@@ -644,20 +735,67 @@ class TilesMixin:
                           .get("PlaybackPositionTicks")) or None
             self._play(item, server, offset_ticks=offset)
             return
+        if t == "Season":
+            # The one container whose queue does not start at the top: the
+            # season plays whole, from its first unplayed episode. Its own
+            # path because it needs the DTOs, not just the ids -- both to
+            # find that episode and to carry its resume offset -- and
+            # `_resolve_play_ids` cannot hand those back: `_menu_queue`
+            # shares it and passes the result straight to `_queue_items`.
+            self._play_season(item, server)
+            return
         # A container: resolve it to its items and play those, rather than
         # navigating (a "Play" that browses instead is just a lie).
         ep = self._epoch
-        audio = t in ("MusicAlbum", "MusicArtist", "MusicGenre")
+        # Decided from what is about to be QUEUED, not from a type list and
+        # not from the container's own label. A music playlist is in no such
+        # list, and its `MediaType` can say video while it holds music [iw]
+        # -- so it launched down the video branch, which clears `_browsing`,
+        # yields the window and puts the renderer in HUD mode. The visible
+        # half was a HUD flash before the music started; the damaging half
+        # was that moving the pointer off the window then auto-hid the HUD,
+        # and `phud_hide` calls `ui_suspend` -- blanking the whole library.
+        #
+        # The first entry, because that is what will be on screen: a MIXED
+        # playlist starting on a film is a video launch, and the same
+        # playlist started on a song is not.
         parent = self.route.get("parent_id")
 
         def work():
-            return self._resolve_play_ids(item, server, parent)
+            return self._resolve_play_items(item, server, parent)
 
-        def done(ids):
-            if ids:
-                self._play_list(ids, server, 0, audio=audio)
+        def done(items):
+            if items:
+                ids = [i.get("Id") for i in items if i.get("Id")]
+                self._play_list(ids, server, 0,
+                                audio=launches_as_audio(item, first=items[0]))
             else:
                 self._open_item(item)
+        self.run_async(work, done, ep)
+
+    def _play_season(self, item, server):
+        """Play a whole season from its first unplayed episode (#720)."""
+        ep = self._epoch
+
+        def work():
+            try:
+                return self._season_queue(item, server)
+            except Exception:
+                log.warning("could not resolve the season for playback",
+                            exc_info=True)
+                return []
+
+        def done(eps):
+            eps = [e for e in (eps or ()) if e.get("Id")]
+            if not eps:
+                # Same fallback as every other container: opening it is at
+                # least honest about having nothing to play.
+                self._open_item(item)
+                return
+            # `items=` is what gives the started episode its resume offset,
+            # exactly as it does for a playlist entry.
+            self._play_list([e["Id"] for e in eps], server,
+                            self._first_unplayed(eps), items=eps)
         self.run_async(work, done, ep)
 
 

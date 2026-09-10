@@ -19,6 +19,16 @@ would also be silent: the attribute just stops existing, and only the code
 path that calls it finds out.
 """
 
+# Run as a script, this is what puts the repo root on sys.path -- without
+# it `jellyfin_mpv_shim` resolves to whatever is pip-installed. A no-op
+# under `discover`; tests/test_module_paths.py is the guard.
+if __name__ == "__main__":
+    import os
+    import sys
+
+    sys.path.insert(0, os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))))
+
 import ast
 import inspect
 import os
@@ -43,6 +53,7 @@ PKG = os.path.dirname(inspect.getfile(gw))
 #: Anything else disappearing is the bug this is here to catch.
 BEFORE_SPLIT = {
     "add_server", "add_user", "any_client", "apply_audio_settings",
+    "apply_browser_fullscreen",
     "cancel_load", "chapters", "check_updates", "client_for",
     "collection_add", "collection_new", "collection_remove", "config_dir",
     "connect_and_rebuild", "copy_text", "delete_download", "delete_user",

@@ -63,6 +63,17 @@ local state = {
     nodes = {},
     byid = {},
     w = 0, h = 0,
+    -- What to multiply a font size by before it reaches `\fs`. libass reads
+    -- `\fs` as the face's ascender+descender box rather than as its em, and
+    -- that box is font-relative, so the same size draws smaller in a face
+    -- with a taller box -- 13% smaller in Segoe UI than in DejaVu Sans,
+    -- measured, which is what made the whole UI look small on Windows.
+    -- mpvtk/metrics.py computes it against DejaVu Sans. 1.0 until the
+    -- metrics arrive, and 1.0 forever where Pillow cannot measure, which
+    -- is the size this drew before. NOT applied to `\fsp`: letter spacing
+    -- is already in drawn pixels. (On `state` rather than a local of its
+    -- own only because this chunk is at the 200-local ceiling.)
+    fs_mul = 1.0,
     -- Design tokens, replaced wholesale by the mpvtk-theme message (see
     -- theme.py, which owns the names and the stock values). Everything the
     -- renderer draws for itself -- text fields, dropdowns and their popups,
@@ -234,6 +245,13 @@ local state = {
     dd_open = nil,          -- open dropdown id
     keys = {},              -- key name -> true: claimed by the app (mpvtk-keys)
     keys_bound = {},        -- key name -> true for the ones we forced ourselves
+    -- The key that activates whatever is focused (`ui_select_key`, #717),
+    -- pushed by mpvtk-select-key. A REPLACEMENT for ENTER and not an alias
+    -- [iw]: handing ENTER back to mpv is the whole request, so nothing may
+    -- keep a literal. Everything that names it goes through
+    -- `keyclaim.nav_key`; NAV_KEYS is built once at load and this arrives
+    -- later.
+    select_key = 'ENTER',
     cursor_on = true,
     geo = {},               -- scroll id -> {dx, dy, x1,y1,x2,y2 (clip)}
     bars = {},              -- scroll id -> thumb geometry (for hit test)
@@ -266,6 +284,14 @@ local state = {
     ov_keys = {},           -- slot -> overlay key
     ov_last = {},           -- slot -> last issued args string
     ov_used = 0,
+    -- Cumulative overlay-add traffic, reported by debug_state. A repaint is
+    -- supposed to re-issue only what CHANGED, and nothing else could see
+    -- when it stopped doing that: a whole strip re-uploaded for a hover
+    -- costs no correctness and shows up only as bytes. Fields on `state`
+    -- rather than file locals -- this chunk is at LuaJIT's 200-local
+    -- ceiling (tests/test_renderer_lua.py reports the headroom).
+    ov_adds = 0,
+    ov_bytes = 0,
     tick_timer = nil,
     tick_last = 0,
     blink_timer = nil,
@@ -280,11 +306,22 @@ end
 -- ------------------------------------------------------------ clipboard
 --
 -- mpv's `clipboard/text` is the fast path, and on Windows and macOS the
--- only one needed. It is NOT universal on Linux: --clipboard-backends
--- defaults to win32,mac,wayland,vo and mpv only gained an *x11* backend
--- in 0.41, so on an X11 session under mpv 0.40 the property reads and
--- writes as "property unavailable". Copy silently did nothing and paste
--- inserted nothing, with no way for the user to tell why.
+-- only one needed. It is NOT universal on Linux, in two separate ways.
+--
+-- mpv only gained an *x11* backend in 0.41, so on an X11 session under
+-- mpv 0.40 the property reads and writes as "property unavailable".
+--
+-- And on WAYLAND, having x11 does not help: `--clipboard-xwayland`
+-- defaults to NO and clipboard-x11.c declines to init whenever
+-- WAYLAND_DISPLAY or WAYLAND_SOCKET is set. The default backend list is
+-- `win32,mac,wayland,x11,vo` -- x11 IS in it and enabled, which this
+-- comment denied until it was read from mpv's source, and that error is
+-- what made #739 look unexplained. The wayland backend needs the
+-- compositor to offer ext-data-control-v1; without it mpv falls back to
+-- the vo backend.
+--
+-- Either way copy silently did nothing and paste inserted nothing, with
+-- no way for the user to tell why.
 --
 -- Note mp.set_property does not raise on failure, it returns nil + err --
 -- so the original `pcall(mp.set_property, ...)` reported success either
@@ -372,6 +409,50 @@ local function clip_set(text)
 end
 
 local function clip_get()
+    -- **`clipboard/text` is OUTDATED until we ask for it**, and asking is
+    -- the whole of #739. mpv's x11 and wayland backends are the only two
+    -- with an `update_data` hook, `--clipboard-monitor` defaults to no, and
+    -- mpv's own commit for the command states the contract: "the client now
+    -- needs to run this command to update the clipboard content, otherwise
+    -- the property value is outdated". So on Linux this read returned the
+    -- stale value -- empty -- every time, paste fell through to the helpers
+    -- below, and the Flatpak ships none of them. Measured at our pin on an
+    -- X11 session: empty before the command, correct after.
+    --
+    -- **Synchronous with a ceiling, and both halves are measured.** The wait
+    -- ends when the notification arrives, not when the timeout does: 0.2ms
+    -- for a healthy clipboard and 0.3ms when nothing owns the selection. It
+    -- burns the WHOLE timeout only for an owner that is alive and does not
+    -- answer -- simulated with a SIGSTOPped xclip still holding the
+    -- selection, where 10/50/200ms timeouts blocked 10.1/50.1/200.1ms. 20ms
+    -- caps that at about one frame, and `cmd_update_clipboard` unlocks the
+    -- core before waiting, so playback is untouched either way and only this
+    -- script pauses. docs/mpv-backends.md has the numbers.
+    --
+    -- **Deliberately not async.** `tb_insert` writes to whichever textbox
+    -- has focus, so a callback can land after focus moved or the scene was
+    -- rebuilt -- the stale-capture bug this file warns about everywhere
+    -- else. A 20ms ceiling is the cheaper correctness.
+    --
+    -- **Probed, not just pcall'd, because the command is master-only.** It
+    -- is in neither v0.40.0 nor v0.41.0, and `mp.command_native` does not
+    -- raise for a command mpv lacks -- it returns nil plus "invalid
+    -- parameter" and mpv logs `Command 'update-clipboard' not found.` at
+    -- ERROR level. A pcall would swallow the value and leave the log line,
+    -- once per paste, on a version this client supports. `command-list` is
+    -- 87 entries in 0.6ms, cached like `clip_tools`.
+    if state.clip_update == nil then
+        state.clip_update = false
+        for _, c in ipairs(mp.get_property_native('command-list') or {}) do
+            if c.name == 'update-clipboard' then
+                state.clip_update = true
+                break
+            end
+        end
+    end
+    if state.clip_update then
+        pcall(mp.command_native, { 'update-clipboard', 'text', 20 })
+    end
     local ok, v = pcall(mp.get_property, 'clipboard/text')
     if ok and v and v ~= '' then return v end
     for _, tool in ipairs(clip_tools()) do
@@ -777,7 +858,7 @@ local function draw_text(ass, node, ex, ey, clip, text, color, extra,
         -- paragraph used to overrun its column on a fractional UI scale.
         '{\\q2\\an%d\\pos(%.1f,%.1f)\\fs%.2f\\bord0\\shad0' ..
         '\\1c%s\\1a&H00&%s%s%s%s%s}',
-        an, px, ey + node.h / 2, node.size,
+        an, px, ey + node.h / 2, node.size * state.fs_mul,
         ass_color(color), glow, node.bold and '\\b1' or '',
         ui_font and ('\\fn' .. ui_font) or '',
         clip_tag(clip), extra or ''))
@@ -935,6 +1016,9 @@ local function renumber_overlays()
         local slot = i - 1
         local argstr = ov_argstr(ov)
         if state.ov_last[slot] ~= argstr then
+            state.ov_adds = state.ov_adds + 1
+            state.ov_bytes = state.ov_bytes
+                + (ov.x2 - ov.x1) * (ov.y2 - ov.y1) * 4
             mp.commandv('overlay-add', tostring(slot), unpack(ov.args))
         end
         ns[ov.key] = slot
@@ -1056,6 +1140,9 @@ local function flush_overlays()
             local argstr = ov_argstr(ov)
             if state.ov_last[ov.slot] ~= argstr then
                 state.ov_last[ov.slot] = argstr
+                state.ov_adds = state.ov_adds + 1
+                state.ov_bytes = state.ov_bytes
+                    + (ov.x2 - ov.x1) * (ov.y2 - ov.y1) * 4
                 mp.commandv('overlay-add', tostring(ov.slot),
                     unpack(ov.args))
             end
@@ -2017,6 +2104,10 @@ local function draw_scrollbar(ass, node)
 end
 
 render = function()
+    -- The wheel section follows what is on screen, so it is decided where
+    -- the screen is. Above the early return: a blank scene is still an
+    -- answer. See state.wheel_sync.
+    state.wheel_sync()
     if state.w < 1 or not state.scene then
         osd.data = ''
         osd:update()
@@ -2319,7 +2410,8 @@ render = function()
         ass:append(string.format(
             '{\\q2\\an5\\pos(%.1f,%.1f)\\fs%.2f\\bord0\\shad0\\1c%s' ..
             '\\1a&H00&\\b0%s}',
-            x1 + bw / 2, y1 + bh / 2, fs, ass_color(PHUD_SKIP_FG),
+            x1 + bw / 2, y1 + bh / 2, fs * state.fs_mul,
+            ass_color(PHUD_SKIP_FG),
             ui_font and ('\\fn' .. ui_font) or ''))
         ass:append(esc(label))
     else
@@ -4663,7 +4755,15 @@ function keyclaim.take(key)
     -- control it landed on. A remote has no TAB, so that made the bar's
     -- buttons unreachable by remote entirely. The claim resumes as soon as
     -- the ring is dismissed (any mouse press drops it).
-    if state.nav_mode and state.nav then
+    --
+    -- **Only the keys the ring itself uses.** The reason above is entirely
+    -- about the arrows, and refusing a claim is not a fallback: under
+    -- `browse_block_keys` the block swallows what `take` declines, so a ring
+    -- also killed SPACE -- the shim's pause -- for as long as it was up, and
+    -- a ring is dropped by a MOUSE press, which is not where a keyboard user
+    -- is. Pausing music from the keyboard therefore stopped working the
+    -- moment the arrows were touched, with nothing on screen to say so.
+    if state.nav_mode and state.nav and keyclaim.nav_names[key] then
         return false
     end
     send({ t = 'key', key = key })
@@ -4676,7 +4776,13 @@ local NAV_KEYS = {
     { 'DOWN', function() if not keyclaim.take('DOWN') then nav_move(0, 1) end end },
     { 'LEFT', function() if not keyclaim.take('LEFT') then nav_move(-1, 0) end end },
     { 'RIGHT', function() if not keyclaim.take('RIGHT') then nav_move(1, 0) end end },
-    { 'ENTER', function() if not keyclaim.take('ENTER') then nav_activate() end end },
+    -- Activation. 'ENTER' is this row's DEFAULT, not its binding: the
+    -- third field marks it as following `state.select_key` (#717), and
+    -- every consumer of this table has to resolve it through
+    -- `keyclaim.nav_key` rather than reading k[1].
+    { 'ENTER', function()
+        if not keyclaim.take(state.select_key) then nav_activate() end
+    end, true },
     { 'TAB', function() nav_tab(1) end },
     { 'shift+TAB', function() nav_tab(-1) end },
     { 'MENU', function() nav_context() end },
@@ -4687,13 +4793,33 @@ local NAV_KEYS = {
 
 }
 
+-- The name a NAV_KEYS row is actually bound to. Only the activation row
+-- moves; everything else is fixed. Falls back for the same reason
+-- `conf.select_key` does: a UI with no select key can be operated by
+-- nothing but the mouse, and the settings screen that would fix it is
+-- inside that UI.
+function keyclaim.nav_key(k)
+    return k[3] and (state.select_key or 'ENTER') or k[1]
+end
+
 -- Every key in NAV_KEYS is already force-bound, so claiming one only changes
 -- what its handler does. A claimed key that is NOT in that list needs a
 -- binding of its own, and needs it removed again when the claim is dropped
 -- (SPACE is mpv's pause; leaving it bound after the reader closes would
 -- swallow it for the whole session).
-keyclaim.nav_names = {}
-for _, k in ipairs(NAV_KEYS) do keyclaim.nav_names[k[1]] = true end
+--
+-- So this is derived, not written down: move the select key and ENTER
+-- leaves the set while the new key joins it, in one step. Both halves
+-- matter -- a stale entry for ENTER means a page claiming it gets no
+-- binding at all, and a missing entry for the new key means a second
+-- binding on top of the nav one, which is two events per press.
+function keyclaim.rebuild_nav()
+    keyclaim.nav_names = {}
+    for _, k in ipairs(NAV_KEYS) do
+        keyclaim.nav_names[keyclaim.nav_key(k)] = true
+    end
+end
+keyclaim.rebuild_nav()
 
 -- The wheel is delivered by the `mpvtk_wheel` section, not by a per-key
 -- binding, so a claim on it must NOT add one -- two bindings for one
@@ -4749,7 +4875,94 @@ function keyclaim.set(list)
         end
     end
     state.keys = want
+    -- A wheel claim is the one of these that changes an input SECTION
+    -- rather than a per-key binding, and a claim landing on a bar that is
+    -- already drawn asks for no frame -- so the render that would otherwise
+    -- carry the decision may never come. See state.wheel_sync.
+    state.wheel_sync()
 end
+
+-- ------------------------------------------------- browse key block (#730)
+-- mpv is constructed with `input_default_bindings=yes` for the life of the
+-- process, so in the library every key the shim has not taken is still
+-- mpv's: `1`-`8` move contrast/brightness/gamma/saturation, `d` cycles
+-- deinterlace, `s` writes a screenshot. They act on a video that is not
+-- there, they OUTLIVE the browse session (mpv options survive a queue
+-- item), and their only feedback is mpv's own OSD -- which is ASS, so it
+-- draws UNDERNEATH the overlay bitmaps this UI is made of.
+--
+-- One forced `any_unicode` binding is the whole block: it outranks every
+-- exact-key default, measured across the printable range. Modified keys
+-- (`ctrl+`, `alt+`) and named keys are NOT covered and do not need to be --
+-- the arrows, PGUP/PGDWN, HOME/END and the wheel are already ours.
+--
+-- These hang off `keyclaim` rather than being file-scope functions because
+-- this chunk is AT LuaJIT's 200-local ceiling; see tests/test_renderer_lua.py.
+function keyclaim.block_take(e)
+    if not e or e.event == 'up' then return end
+    local t = e.key_text
+    if not t or t == '' or t:byte(1) < 0x20 then return end
+    -- A focused text box binds its own `any_unicode`, and between two forced
+    -- bindings of one key the LAST one bound wins -- so typing normally
+    -- never reaches here at all. Routing it anyway is what makes the order
+    -- stop mattering: re-installing this block while a box already has
+    -- focus (a live settings change) would otherwise eat every keystroke.
+    if state.focus then return tb_key_text(e) end
+    -- A claim still gets its key. Looked up by mpv's key NAME and never by
+    -- the text: they are the same character for nearly every printable key
+    -- and NOT for SPACE, whose name is "SPACE" and whose text is " " --
+    -- which both readers claim, and which is also the shim's pause key. A
+    -- text lookup matched nothing there and swallowed it, and a forced
+    -- binding that returns does not hand the key back to the binding
+    -- underneath, so "swallowed" meant gone.
+    --
+    -- `keyclaim.take` owns the rest of the precedence -- dropdown, menu,
+    -- modal, focus ring -- and answers false when something on screen
+    -- outranks it, which for a blocked key means swallow after all.
+    local name = e.key_name or t
+    -- The select key, which is configurable and may be printable (#717).
+    -- Bind order already keeps it ahead of this block everywhere the UI
+    -- installs it -- but a LIVE re-install (the setting toggled from the
+    -- settings screen) puts this binding last again, so route it rather
+    -- than rely on the order holding. Same fallback the nav row uses.
+    if name == state.select_key then
+        if not keyclaim.take(name) then nav_activate() end
+        return
+    end
+    if state.keys[name] then keyclaim.take(name) end
+end
+
+function keyclaim.block_bind()
+    if state.kb_block or not state.block_keys then return end
+    if state.kb_saved then            -- see bind_nav_keys
+        state.kb_saved.block = true
+        return
+    end
+    mp.add_forced_key_binding('any_unicode', 'mpvtk_block',
+        keyclaim.block_take, { repeatable = true, complex = true })
+    state.kb_block = true
+end
+
+function keyclaim.block_unbind()
+    if not state.kb_block then return end
+    mp.remove_key_binding('mpvtk_block')
+    state.kb_block = false
+end
+
+-- `browse_block_keys`, pushed on ready and again whenever the setting
+-- changes. Its own message for the reason `mpvtk-select-key` gives: the
+-- `mpvtk-hud` opts blob only arrives on HUD engage, and this governs
+-- browse, which is installed by `mpvtk-active` and carries no opts.
+mp.register_script_message('mpvtk-browse-keys', function(on)
+    state.block_keys = (on == 'yes' or on == 'true' or on == '1')
+    if state.block_keys then
+        -- Only where ui_resume would have: browse, never a summoned
+        -- playback HUD, where mpv's keys have their real meaning.
+        if state.active and not state.phud.mode then keyclaim.block_bind() end
+    else
+        keyclaim.block_unbind()
+    end
+end)
 
 -- **While mpv's console has the keyboard on loan, binding is recording an
 -- INTENT, not taking a key.** The lifecycle moves during a loan -- a pointer
@@ -4766,7 +4979,8 @@ local function bind_nav_keys()
         return
     end
     for _, k in ipairs(NAV_KEYS) do
-        mp.add_forced_key_binding(k[1], 'mpvtk_nav_' .. k[1], k[2],
+        local name = keyclaim.nav_key(k)
+        mp.add_forced_key_binding(name, 'mpvtk_nav_' .. name, k[2],
             { repeatable = true })
     end
     state.kb_nav = true
@@ -4774,10 +4988,36 @@ end
 
 local function unbind_nav_keys()
     for _, k in ipairs(NAV_KEYS) do
-        mp.remove_key_binding('mpvtk_nav_' .. k[1])
+        mp.remove_key_binding('mpvtk_nav_' .. keyclaim.nav_key(k))
     end
     state.kb_nav = false
 end
+
+-- `ui_select_key` (#717), pushed on ready and again whenever the setting
+-- changes, so a remap applies without a restart. Its own message rather
+-- than a field on the mpvtk-hud opts blob: that blob only arrives on HUD
+-- engage, while browse-mode nav is installed by mpvtk-active, which
+-- carries none -- and this key governs both.
+mp.register_script_message('mpvtk-select-key', function(name)
+    name = (name ~= nil and name ~= '') and name or 'ENTER'
+    if name == state.select_key then return end
+    -- Every teardown below resolves through `state.select_key`, and mpv
+    -- has no "remove whatever is on this key" -- so the OLD name has to
+    -- still be current while they run, and the new one only afterwards.
+    --
+    -- The claim goes through `keyclaim.set` rather than being repaired in
+    -- place: it owns which keys carry a binding of their own, and that
+    -- answer changes in BOTH directions here (see keyclaim.rebuild_nav).
+    local claimed = {}
+    for key in pairs(state.keys or {}) do claimed[#claimed + 1] = key end
+    local held = state.kb_nav
+    if held then unbind_nav_keys() end
+    keyclaim.set({})
+    state.select_key = name
+    keyclaim.rebuild_nav()
+    if held then bind_nav_keys() end
+    keyclaim.set(claimed)
+end)
 
 bind_nav_keys()
 pcall(mp.set_property_native, 'user-data/mpvtk/active', true)
@@ -4835,6 +5075,59 @@ mp.set_key_bindings({
         if state.vpan and state.vpan.on then send({ t = 'vzoom', dir = -1 }) end
     end },
 }, 'mpvtk_wheel', 'force')
+
+-- Whether we should be holding that section at all, right now.
+--
+-- Browse takes the wheel outright -- every screen there scrolls. A summoned
+-- playback HUD must not: nothing on the bar scrolls, so the forced section
+-- answered every notch with nothing while the user's own `WHEEL_UP add
+-- volume 5` sat behind it, dead for exactly as long as the controls were up
+-- (#711). Same trade `mpvtk_thumb` makes for the thumb buttons.
+--
+-- **The test is `on_wheel`'s consumers, not what looks interactive.** A
+-- gear or context menu draws all of its items (menu_geometry sizes to
+-- `#items`) and a copy menu is three rows, so neither can ever spend a
+-- notch -- holding the wheel for one is #711 again with a different overlay
+-- on top. A modal is not a consumer either; the scroller inside it is.
+-- Anything added to on_wheel belongs here too.
+--
+-- Called from render() rather than from the dozen sites that open those
+-- things, because each of them already asks for a frame. `keyclaim.set` is
+-- the exception and calls this itself: a claim over an already-drawn bar
+-- invalidates nothing, so no frame is coming to carry it.
+function state.wheel_sync()
+    local want = state.wheel_ui or false
+    if want and state.phud.mode then
+        -- An open popup takes the wheel whether or not its rows overflow:
+        -- it is a list under the pointer, and on_wheel hands it every notch.
+        want = state.dd_open ~= nil or state.keys['WHEEL_UP'] ~= nil
+            or state.keys['WHEEL_DOWN'] ~= nil
+        if not want then
+            -- Both halves of scroll_at's gate, and they must stay in step:
+            -- this decides whether the notch is delivered, scroll_at decides
+            -- where it lands, and a divergence is either a dead notch or a
+            -- claim over nothing. `scroll_max > 0` rather than "is there a
+            -- scroller" because layout.py reserves a scrollbar for any view
+            -- that HAS one, not for one that currently overflows.
+            local modal = modal_active()
+            for _, node in ipairs(state.nodes) do
+                if node.t == 'scroll' and (not modal or node.mod)
+                    and scroll_max(node) > 0 then
+                    want = true
+                    break
+                end
+            end
+        end
+    end
+    if want == state.wheel_on then return end
+    state.wheel_on = want
+    if want then
+        mp.enable_key_bindings('mpvtk_wheel', state.vodrag)
+    else
+        mp.disable_key_bindings('mpvtk_wheel')
+    end
+end
+
 -- Whether these sections may be enabled with `allow-vo-dragging`, and what
 -- the user's own `input-builtin-dragging` was before we touched it. Kept on
 -- `state` rather than as file-scope locals purely for the local budget --
@@ -4868,7 +5161,8 @@ if state.vodrag ~= '' then
     mp.set_property_bool('input-builtin-dragging', false)
 end
 mp.enable_key_bindings('mpvtk_mouse', state.vodrag)
-mp.enable_key_bindings('mpvtk_wheel', state.vodrag)
+state.wheel_ui = true
+state.wheel_sync()
 -- set_key_bindings DEFINES a section; it does not enable it. Browse owns
 -- the thumb buttons from the moment the renderer loads, and the app does
 -- not necessarily transition mpvtk-active to get there (see below).
@@ -5280,6 +5574,7 @@ mp.register_script_message('mpvtk-metrics', function(json)
     measured_widths = m.widths
     kern_table = m.kern
     ui_font = m.font
+    state.fs_mul = tonumber(m.fs) or 1.0
     if m.mask_w then MASK_W = m.mask_w end
     request_render()
 end)
@@ -5473,7 +5768,8 @@ local function ui_resume(no_nav)
         mp.set_property_bool('input-builtin-dragging', false)
     end
     mp.enable_key_bindings('mpvtk_mouse', state.vodrag)
-    mp.enable_key_bindings('mpvtk_wheel', state.vodrag)
+    state.wheel_ui = true
+    state.wheel_sync()
     -- Browse takes the thumb buttons; a summoned playback HUD leaves them
     -- to whatever the user has under them. See the mpvtk_thumb bindings.
     if state.phud.mode then
@@ -5484,6 +5780,17 @@ local function ui_resume(no_nav)
     -- no_nav: the playback HUD came up under the pointer with
     -- hud_grab_keys off — the mouse drives it and the arrows stay
     -- mpv's seek keys. Browse always takes the arrows.
+    -- **First, before every exact binding below.** The block is
+    -- `any_unicode`, which outranks an exact key, and between two forced
+    -- bindings of one key the LATER one wins -- so installing it last made
+    -- it outrank the UI's own keys. A printable `ui_select_key` (#717 made
+    -- it configurable) was then swallowed instead of activating what was
+    -- focused. Bound first, everything installed afterwards outranks it by
+    -- construction, and the block only ever catches what nothing took.
+    --
+    -- Browse only (#730). Over a real video mpv's keys have their real
+    -- meaning, and taking them there is the interception #16 removed.
+    if not state.phud.mode then keyclaim.block_bind() end
     if not no_nav then bind_nav_keys() end
     mp.add_forced_key_binding('F12', 'mpvtk_hud', function()
         state.hud = not state.hud
@@ -5495,6 +5802,7 @@ local function ui_suspend()
     blur()                    -- drops the text-edit bindings + caret timer
     stop_repeat()
     unbind_nav_keys()         -- playback needs the arrows (seek/OSC)
+    keyclaim.block_unbind()   -- ...and every other key it binds (#730)
     state.nav = nil
     state.nav_pidx = nil
     state.nav_adjust = nil
@@ -5519,7 +5827,8 @@ local function ui_suspend()
     state.modal = nil
     state.wsize = nil
     mp.disable_key_bindings('mpvtk_mouse')
-    mp.disable_key_bindings('mpvtk_wheel')
+    state.wheel_ui = false
+    state.wheel_sync()
     mp.disable_key_bindings('mpvtk_thumb')
     -- Give the user's own built-in dragging back: nothing of ours is on
     -- screen now, and dragging the video to move the window is what mpv
@@ -5567,6 +5876,15 @@ mp.register_script_message('mpvtk-active', function(on)
     -- always takes the arrows, so there is no no_nav case to weigh here.
     if want and not state.phud.mode then
         mp.enable_key_bindings('mpvtk_thumb', state.vodrag)
+        -- ...and the wheel, which a summoned HUD declines for the same
+        -- reason and which browse cannot do without.
+        state.wheel_sync()
+        -- The key block (#730) is a third thing that fails this way, and it
+        -- fails LOUDER than the two above: it is the whole of the feature,
+        -- and the states that skip ui_resume include startup. It records its
+        -- own console-loan intent, so it is called flat -- and it goes
+        -- FIRST, for the ordering reason ui_resume spells out.
+        keyclaim.block_bind()
         if state.kb_saved then
             -- mpv's console has them on loan; let it give them back.
             state.kb_saved.nav = true
@@ -5657,6 +5975,24 @@ local phud_skip_hide, phud_skip_unbind  -- fwd: summon/hide retune them
 -- routed here as a keypress) skips instead of summoning, and a click
 -- skips on the button / summons elsewhere. While the HUD is up, ENTER
 -- and clicks belong to the scene, whose Skip button is a real node.
+--- Is the pointer on the Skip button? The only thing a click on an
+--- otherwise-hidden HUD can hit; everything else there is bare video.
+---
+--- Shared by all three bindings that can land on it -- `mbtn_left` in
+--- click-to-pause mode, `mbtn_right` in mpv modality, and the skip
+--- button's own `mbtn_left` -- because three copies of one hit test is how
+--- they drift apart.
+--- On `state` rather than a file-scope `local`, like `state.pause_now`:
+--- the main chunk is at Lua's 200-local ceiling and one more would not
+--- compile (tests/test_renderer_lua.py reports the headroom).
+state.hit_skip = function()
+    local r = state.phud.skip_rect
+    local x, y = state.phud.mx, state.phud.my
+    return state.phud.skip_show and r and x >= r.x1 and x <= r.x2
+        and y >= r.y1 and y <= r.y2 and true or false
+end
+
+
 local function phud_skip_bind()
     if state.kb_saved then            -- see bind_nav_keys
         state.kb_saved.skip = true
@@ -5682,10 +6018,7 @@ local function phud_skip_bind()
     -- keyboard-only in that mode, which is not a trade anybody chose.
     if not state.phud.click_pauses then
         mp.add_forced_key_binding('mbtn_left', 'mpvtk_skip_click', function()
-            local r = state.phud.skip_rect
-            local x, y = state.phud.mx, state.phud.my
-            if state.phud.skip_show and r and x >= r.x1 and x <= r.x2
-                and y >= r.y1 and y <= r.y2 then
+            if state.hit_skip() then
                 send({ t = 'hudskip' })
                 phud_skip_hide()
             else
@@ -5699,6 +6032,18 @@ end
 -- Give ENTER back to the scene without taking the button down.
 function phud_skip_unbind()
     mp.remove_key_binding('mpvtk_skip_enter')
+    -- **And the mouse half, which `phud_skip_bind` takes only in
+    -- right-click-to-pause mode.** Releasing just ENTER left a forced
+    -- `mbtn_left` behind after every skip segment, and its else-branch
+    -- runs `begin-vo-dragging` -- so once the button was down, every click
+    -- dragged the window instead of reaching the UI, for the rest of the
+    -- session. That is #737: "the UI becomes unresponsive after a few
+    -- videos ... switching back to left click to pause this behavior never
+    -- occurs". Unconditional because `remove_key_binding` on a name that
+    -- was never bound is a no-op, and gating it on `click_pauses` would
+    -- strand the binding for anyone who changes the setting while a skip
+    -- segment is up.
+    mp.remove_key_binding('mpvtk_skip_click')
     state.kb_skip = false
 end
 
@@ -5768,14 +6113,29 @@ function phud_bind_summon()
     -- even with this bound the two pause toggles cancel and fullscreen
     -- still fires.
     if not state.phud.click_pauses then
+        -- **The right button needs binding here, and used not to.** In mpv
+        -- modality the left button drags the window and the RIGHT one
+        -- pauses -- `on_rclick` does that, but only while the bar is
+        -- `shown`, and the bar is hidden for most of playback. What covered
+        -- the gap was mpv's own default, and our pin move took it away:
+        -- v0.41.0 binds MBTN_RIGHT to `cycle pause`, master binds it to
+        -- `script-binding select/context-menu` (65a1852ba3), and the
+        -- flatpak went to master for an unrelated HDR fix (#687). So right
+        -- click over a hidden HUD did nothing at all.
+        mp.add_forced_key_binding('mbtn_right', 'mpvtk_phud_rclick',
+            function()
+                if state.hit_skip() then
+                    send({ t = 'hudskip' })
+                    phud_skip_hide()
+                else
+                    state.pause_now()
+                end
+            end)
         state.kb_summon = true
         return
     end
     mp.add_forced_key_binding('mbtn_left', 'mpvtk_phud_click', function()
-        local r = state.phud.skip_rect
-        local x, y = state.phud.mx, state.phud.my
-        if state.phud.skip_show and r and x >= r.x1 and x <= r.x2
-            and y >= r.y1 and y <= r.y2 then
+        if state.hit_skip() then
             send({ t = 'hudskip' })
             phud_skip_hide()
         else
@@ -5791,6 +6151,7 @@ local function phud_unbind_summon()
         mp.remove_key_binding('mpvtk_summon_' .. key)
     end
     mp.remove_key_binding('mpvtk_phud_click')
+    mp.remove_key_binding('mpvtk_phud_rclick')
     state.kb_summon = false
 end
 
@@ -6107,8 +6468,13 @@ mp.register_script_message('mpvtk-gamepad', function(json)
     -- mpv's own arrows and the left stick would seek. It is the RIGHT
     -- stick that seeks; the left one drives the UI in every mode, which is
     -- the whole point of there being two.
-    local wake = { UP = true, DOWN = true, LEFT = true, RIGHT = true,
-                   ENTER = true }
+    --
+    -- Confirm is not in here: it is `state.select_key`, which the user
+    -- may have moved, and the pushed `arg` moves with it (Python's
+    -- `conf.select_key` builds both). Asked as a literal 'ENTER', a
+    -- remapped pad sent its Confirm down the keypress path below, where
+    -- over a hidden HUD nothing is bound to answer it.
+    local wake = { UP = true, DOWN = true, LEFT = true, RIGHT = true }
     for key in pairs(state.gp_bound or {}) do
         mp.remove_key_binding('mpvtk_gp_' .. key)
     end
@@ -6147,11 +6513,12 @@ mp.register_script_message('mpvtk-gamepad', function(json)
                     send({ t = 'gpseek', dir = arg })
                 elseif kind == 'nav' then
                     send({ t = 'gpnav', a = arg })
-                elseif wake[arg] and state.phud.mode
-                    and not state.phud.shown then
-                    state.phud_wake(arg == 'ENTER' and 'select' or 'nav')
-                elseif wake[arg] and state.phud.mode
-                    and not state.phud.kbd then
+                elseif (wake[arg] or arg == state.select_key)
+                    and state.phud.mode and not state.phud.shown then
+                    state.phud_wake(
+                        arg == state.select_key and 'select' or 'nav')
+                elseif (wake[arg] or arg == state.select_key)
+                    and state.phud.mode and not state.phud.kbd then
                     -- The bar is UP but the MOUSE owns it: a pointer
                     -- summon with hud_grab_keys off (the default) leaves
                     -- the arrows to mpv deliberately, so `shown` is not
@@ -6488,6 +6855,8 @@ mp.register_script_message('mpvtk-debug', function(json)
             wheel_count = state.wheel_count or 0,
             scroll = state.scroll,
             overlays = state.ov_used,
+            ov_adds = state.ov_adds,
+            ov_bytes = state.ov_bytes,
             ov = ov,
             tip = state.tip_geo and state.tip_geo.text or nil,
             nav = state.nav,
@@ -6534,11 +6903,19 @@ mp.register_script_message('mpvtk-debug', function(json)
     end
 end)
 
--- mpv's console (`) wants the keyboard, but our ENTER and arrow bindings
--- are FORCED and outrank it: typing a command and pressing ENTER summoned
--- the HUD (and toggled pause) instead of running the command, with no way
--- back but ESC. Hand the keys over for as long as the console is up, and
--- take them again when it closes.
+-- mpv's console (`) wants the keyboard, and typing a command and pressing
+-- ENTER summoned the HUD (and toggled pause) instead of running it, with no
+-- way back but ESC. Hand the keys over for as long as the console is up,
+-- and take them again when it closes.
+--
+-- NOT because our bindings "outrank" it, which this said until it was
+-- measured: between two forced sections the LATER one wins, so a console
+-- opened after our ENTER is bound receives the key. What takes it back is a
+-- RE-bind while the console is up -- the HUD re-installs its nav keys on
+-- pointer movement and on every lifecycle event -- and the any_unicode
+-- block claim, which outranks an exact key installed BEFORE it (which is
+-- why ui_resume binds it first; see the note there). Same exposure, same
+-- measurement, at mpv's context menu: tools/audit_key_bindings.py.
 --
 -- Restored from what was actually bound rather than re-derived: which of
 -- the three groups is live depends on browse-vs-HUD, hud_grab_keys and
@@ -6551,9 +6928,10 @@ end)
 -- this chunk is at 192 of LuaJIT's 200 top-level locals, and going over
 -- does not fail at the call, it fails to load the renderer at all.
 --
--- The property is mpv >= 0.38 and reads nil both before the console is
--- first opened and on builds without it. nil is falsy, which is the right
--- answer for "the console is not up" in either case.
+-- The property is mpv >= 0.40 (8669205d92), not 0.38 as this said, and
+-- reads nil both before the console is first opened and on builds without
+-- it. nil is falsy, which is the right answer for "the console is not up"
+-- in either case.
 mp.observe_property('user-data/mpv/console/open', 'bool', function(_, open)
     if open then
         if state.kb_saved then return end
@@ -6566,8 +6944,13 @@ mp.observe_property('user-data/mpv/console/open', 'bool', function(_, open)
         -- handler exists to stop, in the one state nothing described.
         local wake = state.phud.shown and not state.phud.kbd
         state.kb_saved = { nav = state.kb_nav, summon = state.kb_summon,
-                           skip = state.kb_skip, wake = wake }
+                           skip = state.kb_skip, wake = wake,
+                           block = state.kb_block }
         if state.kb_nav then unbind_nav_keys() end
+        -- The block is `any_unicode`: left bound, it would swallow the
+        -- console's own typing, which is the exact theft this handler
+        -- exists to stop.
+        keyclaim.block_unbind()
         if state.kb_summon then phud_unbind_summon() end
         if state.kb_skip then phud_skip_unbind() end
         if wake then mp.remove_key_binding('mpvtk_wake') end
@@ -6595,6 +6978,10 @@ mp.observe_property('user-data/mpv/console/open', 'bool', function(_, open)
         -- and the arrows, ENTER and TAB would be taken as forced bindings
         -- over a video nobody could seek any more. This is the predicate the
         -- binders themselves use.
+        -- Before the nav keys, for the ordering reason ui_resume gives.
+        if was.block and state.active and not state.phud.mode then
+            keyclaim.block_bind()
+        end
         if was.nav and ((state.active and not state.phud.mode)
                         or (state.phud.mode and state.phud.kbd)) then
             bind_nav_keys()

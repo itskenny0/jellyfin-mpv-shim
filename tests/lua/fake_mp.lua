@@ -240,8 +240,39 @@ function mp.commandv(...)
     return true
 end
 
+--- Model mpv's real clipboard behaviour: the x11 and wayland backends are
+--- the only ones with an `update_data` hook and `--clipboard-monitor`
+--- defaults to **no**, so `clipboard/text` reads EMPTY until the client
+--- issues `update-clipboard`. mpv's own commit for that command says it:
+--- *"the client now needs to run this command to update the clipboard
+--- content, otherwise the property value is outdated."*
+---
+--- **This fake answered the property straight away, which is exactly why
+--- nothing here could see #739.** Set this and the property behaves like
+--- the two Linux backends do.
+M.clipboard_needs_update = false
+local clipboard_fetched = false
+
+--- `command-list`, so a capability probe can find (or miss) a command.
+--- Defaults to having `update-clipboard`; drop it to model mpv <= 0.41,
+--- which does not.
+M.commands_available = { "update-clipboard" }
+
+function M.reset_clipboard()
+    M.clipboard_needs_update = false
+    clipboard_fetched = false
+    -- NOT commands_available: the renderer caches its capability probe for
+    -- the life of the script, so a reset here would claim to change
+    -- something that cannot change and make a test pass for the wrong
+    -- reason. The suite decides it once, up front.
+end
+
 function mp.command_native(t)
     table.insert(M.log.commands, t)
+    if type(t) == "table" and t[1] == "update-clipboard" then
+        clipboard_fetched = true
+        return true
+    end
     if type(t) == "table" and t.name == "subprocess" then
         if M.subprocess then return M.subprocess(t) end
         return { status = -1, stdout = "" }
@@ -274,9 +305,24 @@ function mp.set_property_bool(name, value) M.log.props[name] = value end
 -- the renderer -- so it never reached mpv through any of the paths above and
 -- had no fake at all until the end-of-page interlock needed testing.
 function mp.set_property_number(name, value) M.log.props[name] = value end
-function mp.get_property_native(name, def) return M.log.props[name] or def end
+function mp.get_property_native(name, def)
+    if name == "command-list" then
+        local out = {}
+        for _, n in ipairs(M.commands_available or {}) do
+            out[#out + 1] = { name = n }
+        end
+        return out
+    end
+    return M.log.props[name] or def
+end
 function mp.get_property(name, def)
     if M.unavailable[name] then return nil, "property unavailable" end
+    if name == "clipboard/text" and M.clipboard_needs_update
+            and not clipboard_fetched then
+        -- Outdated, not unavailable: mpv answers with the stale value, and
+        -- for a backend that has never fetched, stale is empty.
+        return ""
+    end
     return M.log.props[name] or def
 end
 function mp.get_property_number(name, def) return M.log.props[name] or def end
@@ -374,7 +420,8 @@ mp.msg = { error = function() end, warn = function() end,
            debug = function() end, log = mp.log }
 mp.utils = utils
 
--- assdraw: only ass_new() and the builder methods the renderer chains.
+-- assdraw: ass_new() and the builder methods the renderer chains, with the
+-- text it builds kept rather than discarded.
 --
 -- The methods used to be swallowed outright. They are recorded now, because
 -- a class of bug lives entirely in the drawing and nowhere in the state the
@@ -436,9 +483,23 @@ local function rect(_s, x1, y1, x2, y2, radius)
 end
 
 local Ass = {}
+-- `text` is accumulated, not just swallowed. The renderer publishes it as
+-- `osd.data`, so leaving it empty made every tag it writes unreachable --
+-- including the font size, which is how a UI that drew 13% small on
+-- Windows had a green renderer suite. `new_event` separates with a
+-- newline, as real assdraw does (one libass event per line).
 local ASS_METHODS = {
-    new_event = function(s) pending = {}; return s end,
-    append = function(s, t) pending[#pending + 1] = tostring(t or ""); return s end,
+    new_event = function(s)
+        pending = {}
+        if #s.text > 0 then s.text = s.text .. "\n" end
+        return s
+    end,
+    append = function(s, t)
+        t = tostring(t or "")
+        pending[#pending + 1] = t
+        s.text = s.text .. t
+        return s
+    end,
     rect_cw = function(s, ...) rect(s, ...); return s end,
     round_rect_cw = function(s, ...) rect(s, ...); return s end,
 }

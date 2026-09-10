@@ -1,6 +1,16 @@
 """Window chrome, dialogs and the shared visual invariants.
 """
 
+# Run as a script, this is what puts the repo root on sys.path -- without
+# it `jellyfin_mpv_shim` resolves to whatever is pip-installed. A no-op
+# under `discover`; tests/test_module_paths.py is the guard.
+if __name__ == "__main__":
+    import os
+    import sys
+
+    sys.path.insert(0, os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))))
+
 import unittest
 from jellyfin_mpv_shim.mpvtk_browser import components
 from jellyfin_mpv_shim.mpvtk_browser.app import MpvtkBrowser
@@ -37,6 +47,33 @@ class TestClipboardNotice(unittest.TestCase):
         text = shown[0][0]
         self.assertIn("wl-clipboard", text)
         self.assertIn("apt install wl-clipboard", text)
+
+    def test_a_wayland_session_is_not_told_to_upgrade_mpv(self):
+        """#739's other half. The message said "or use MPV 0.41 or newer" for
+        every session, and the reporter -- on a Flatpak already running master
+        -- said so: *"it is assumed that the mentioned mpv version from the
+        error is already being used ... suggests something more is going on."*
+
+        They were right. On Wayland a newer MPV does **not** help: its x11
+        clipboard backend declines to start whenever WAYLAND_DISPLAY is set
+        unless `--clipboard-xwayland=yes`, which defaults to no. Telling a
+        Wayland user to upgrade sends them after the wrong thing.
+        """
+        b, shown = self._browser()
+        b._on_clipboard_error("paste", "wl-clipboard")
+        text = shown[0][0]
+        self.assertIn("wl-clipboard", text)
+        self.assertNotIn("0.41", text,
+                         "a Wayland session was told to upgrade MPV, which "
+                         "cannot help it")
+
+    def test_an_x11_session_is_still_told_a_newer_mpv_helps(self):
+        """The control: on X11 it genuinely does -- the x11 backend only
+        arrived in 0.41, and there it does start."""
+        b, shown = self._browser()
+        b._on_clipboard_error("paste", "xclip")
+        self.assertIn("xclip", shown[0][0])
+        self.assertIn("0.41", shown[0][0])
 
     def test_it_says_which_operation_failed(self):
         b, shown = self._browser()
@@ -229,6 +266,68 @@ class TestBanners(unittest.TestCase):
         _n, handlers = build_scene(self.b)
         handlers["banner-open"]["click"]()
         self.assertEqual(self.ctl.opened_urls, ["http://example/rel"])
+
+    def test_inside_a_flatpak_it_says_what_installs_it(self):
+        """`flatpak update` is what installs an update there; the releases
+        page cannot. The wording is the only thing that changes."""
+        self.b.notify_update("2.5.0", "http://example/rel")
+        self.b._update["flatpak"] = True
+        nodes, _h = build_scene(self.b)
+        said = " ".join(str(n.get("text") or "") for n in nodes)
+        self.assertIn("flatpak update", said)
+        self.assertIn("2.5.0", said)
+
+    def test_and_keeps_the_link_anyway(self):
+        """[iw]: the notice is off by default in a Flatpak now, so anyone
+        seeing it asked for it -- and may want to read the release notes,
+        which is what the page is good for even where it cannot deliver the
+        build."""
+        self.b.notify_update("2.5.0", "http://example/rel")
+        self.b._update["flatpak"] = True
+        _n, handlers = build_scene(self.b)
+        handlers["banner-open"]["click"]()
+        self.assertEqual(self.ctl.opened_urls, ["http://example/rel"])
+
+    def test_and_says_nothing_about_flatpak_anywhere_else(self):
+        self.b.notify_update("2.5.0", "http://example/rel")
+        self.b._update["flatpak"] = False
+        nodes, _h = build_scene(self.b)
+        said = " ".join(str(n.get("text") or "") for n in nodes)
+        self.assertNotIn("flatpak", said)
+
+    def test_ignore_remembers_the_version(self):
+        """The third answer. "Later" is this run only, and without this the
+        switch people reach for is the update check itself."""
+        import jellyfin_mpv_shim.mpvtk_browser.config as cfg
+
+        wrote = []
+        real = cfg.set_setting
+        cfg.set_setting = lambda k, v: wrote.append((k, v)) or True
+        try:
+            self.b.notify_update("2.5.0", "http://example/rel")
+            _n, handlers = build_scene(self.b)
+            handlers["banner-ignore"]["click"]()
+        finally:
+            cfg.set_setting = real
+        self.assertEqual(wrote, [("update_skip_version", "2.5.0")])
+        nodes, _h = build_scene(self.b)
+        self.assertNotIn("banner-ignore", ids(nodes))
+
+    def test_later_remembers_nothing(self):
+        """The control: [Later] must not write anything, or a dismissal
+        this run would silence the version for good."""
+        import jellyfin_mpv_shim.mpvtk_browser.config as cfg
+
+        wrote = []
+        real = cfg.set_setting
+        cfg.set_setting = lambda k, v: wrote.append((k, v)) or True
+        try:
+            self.b.notify_update("2.5.0", "http://example/rel")
+            _n, handlers = build_scene(self.b)
+            handlers["banner-dismiss"]["click"]()
+        finally:
+            cfg.set_setting = real
+        self.assertEqual(wrote, [])
 
     def test_offline_banner_toggles(self):
         self.b.set_offline(True)
@@ -739,11 +838,17 @@ class TestATransitionSurvivesARaisingController(unittest.TestCase):
         b._browsing = True
         engaged = []
         b.hud.available = lambda: True
-        b.hud.engage = lambda: engaged.append(True)
+        # `**kw`, and the reset asserted below: a yield is a HANDOFF, so it
+        # engages with reset=True. A stub pinned to the old zero-argument
+        # signature swallowed a TypeError into `_yield`'s except and read as
+        # "the engage was skipped" -- which is this test's real failure mode,
+        # so it would have hidden the thing it exists to catch.
+        b.hud.engage = lambda **kw: engaged.append(kw.get("reset", False))
         b._yield()
         self.assertFalse(b._browsing, "the yield was abandoned")
         self.assertEqual(engaged, [True],
-                         "the HUD engage behind the callback was skipped")
+                         "the HUD engage behind the callback was skipped, or "
+                         "did not reset the bar left by the previous stream")
 
     def test_enter_browse_still_reactivates_the_renderer(self):
         b = self._browser()

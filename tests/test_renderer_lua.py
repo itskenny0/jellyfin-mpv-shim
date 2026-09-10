@@ -11,6 +11,16 @@ bare machine, which is the tradeoff for not adding a dependency — CI and any
 developer with mpv (which embeds Lua) will have one.
 """
 
+# Run as a script, this is what puts the repo root on sys.path -- without
+# it `jellyfin_mpv_shim` resolves to whatever is pip-installed. A no-op
+# under `discover`; tests/test_module_paths.py is the guard.
+if __name__ == "__main__":
+    import os
+    import sys
+
+    sys.path.insert(0, os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))))
+
 import os
 import shutil
 import re
@@ -81,6 +91,22 @@ class TestRendererLua(unittest.TestCase):
         self._assert_suite_passed(
             self._run("test_renderer.lua",
                       env=self._session_env(WAYLAND_DISPLAY="wayland-0")))
+
+    def test_the_renderer_suite_passes_without_update_clipboard(self):
+        """Third session: an mpv with no `update-clipboard` command.
+
+        It is master-only -- neither v0.40.0 nor v0.41.0 has it -- and the
+        renderer probes `command-list` once and caches the answer, exactly
+        as it caches `clip_tools`. So one process can only ever see one of
+        the two answers, and the case that needs pinning is the one where
+        the command is ABSENT: `mp.command_native` does not raise for a
+        missing command, it returns nil and mpv logs an ERROR line, which
+        would then appear on every paste for those users.
+        """
+        self._assert_suite_passed(
+            self._run("test_renderer.lua",
+                      env=self._session_env(DISPLAY=":0",
+                                            JMS_TEST_NO_CLIP_UPDATE="1")))
 
     def test_the_thumbfast_suite_passes(self):
         """`thumbfast.lua` is the other consumer of the trickplay frame

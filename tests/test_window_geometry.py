@@ -15,6 +15,16 @@ a no-op and no VO is ever told to resize. These pin that: what must not be
 written, and when.
 """
 
+# Run as a script, this is what puts the repo root on sys.path -- without
+# it `jellyfin_mpv_shim` resolves to whatever is pip-installed. A no-op
+# under `discover`; tests/test_module_paths.py is the guard.
+if __name__ == "__main__":
+    import os
+    import sys
+
+    sys.path.insert(0, os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))))
+
 import sys
 import unittest
 
@@ -115,6 +125,141 @@ class SyncOnPlaybackTest(_GeometryTest):
         pm._sync_window_geometry()   # must not raise on the load path
 
 
+class SyncOnPictureTest(_GeometryTest):
+    """A comic page is a load too, and it was the one load that skipped this.
+
+    `_sync_window_geometry` had exactly one caller -- `_play_media`. But
+    `show_picture` also hands mpv a file, which is a VO reconfig, and X11
+    re-applies the geometry option on reconfig. So the window jumped back to
+    whatever was armed the last time something PLAYED, and the mechanism that
+    makes that re-apply a no-op never ran for a picture.
+
+    Reported from the outside as: resize the window by dragging it, then open
+    a comic, and it jumps [iw]. That is the precondition -- a WM drag moves
+    the window without touching mpv's geometry option, so live size and armed
+    value diverge, which is the only state in which the re-apply is visible.
+    """
+
+    def _picture_pm(self, **kw):
+        pm = self._pm(**kw)
+        pm._mpv_alive = True
+        pm._video = None
+        pm._showing_browse_bg = True
+        pm._suspend_shaders_for_still = lambda: None
+        pm._player.command = lambda *a, **k: None
+        return pm
+
+    def test_showing_a_picture_re_arms_to_the_live_size(self):
+        pm = self._picture_pm(armed="1280x720", w=1600, h=900)
+        self.assertTrue(pm.show_picture("/tmp/page.png"))
+        self.assertEqual(
+            pm._geometry_armed, "1600x900",
+            "opening a picture left the geometry armed at the size something "
+            "else was playing at, so the VO reconfig snaps the window back")
+
+    def test_an_unchanged_size_is_still_not_rewritten(self):
+        """The same restraint as the playback path: a redundant write is a
+        resize command, and un-maximizes on Windows and X11."""
+        pm = self._picture_pm(armed="1280x720", w=1280, h=720)
+        self.assertTrue(pm.show_picture("/tmp/page.png"))
+        self.assertEqual(pm._player.geometry_writes, [])
+
+    def test_a_fullscreen_window_is_left_alone_for_a_picture_too(self):
+        pm = self._picture_pm(armed="1280x720", w=1600, h=900,
+                              fullscreen=True)
+        self.assertTrue(pm.show_picture("/tmp/page.png"))
+        self.assertEqual(pm._player.geometry_writes, [])
+
+    def test_turning_pages_does_not_walk_the_window(self):
+        """Every page turn is another `show_picture`, so the sync now runs
+        per page. Three turns at a steady size must write nothing at all --
+        if the re-arm ever disagreed with what it just wrote, the window
+        would creep a little on every page.
+        """
+        pm = self._picture_pm(armed="1600x900", w=1600, h=900)
+        for _ in range(3):
+            self.assertTrue(pm.show_picture("/tmp/page.png"))
+        self.assertEqual(pm._player.geometry_writes, [])
+        self.assertEqual(pm._geometry_armed, "1600x900")
+
+    def test_a_maximized_window_is_left_alone_for_a_picture_too(self):
+        pm = self._picture_pm(armed="1280x720", w=1600, h=900,
+                              maximized=True)
+        self.assertTrue(pm.show_picture("/tmp/page.png"))
+        self.assertEqual(pm._player.geometry_writes, [])
+
+
+class SaveAcrossLaunchesTest(_GeometryTest):
+    """`_save_window_geometry`, which every other test in this file stubs
+    out and none of them exercises.
+
+    It runs on the shutdown path and is the only thing that carries a window
+    size across launches, so a defect here is invisible until the NEXT run --
+    the worst place for one, and the reason it is worth pinning rather than
+    trusting.
+    """
+
+    def _settings(self):
+        from jellyfin_mpv_shim.conf import settings
+
+        saved = (settings.remember_window_size, settings.window_width,
+                 settings.window_height, settings.window_maximized,
+                 settings.save)
+        settings.save = lambda *a, **k: None
+
+        def restore():
+            (settings.remember_window_size, settings.window_width,
+             settings.window_height, settings.window_maximized,
+             settings.save) = saved
+        self.addCleanup(restore)
+        return settings
+
+    def test_the_size_is_remembered(self):
+        settings = self._settings()
+        settings.remember_window_size = True
+        settings.window_width, settings.window_height = 0, 0
+        pm = self._pm(w=1600, h=900)
+        pm._save_window_geometry()
+        self.assertEqual((settings.window_width, settings.window_height),
+                         (1600, 900))
+        self.assertFalse(settings.window_maximized)
+
+    def test_the_setting_is_honoured(self):
+        settings = self._settings()
+        settings.remember_window_size = False
+        settings.window_width, settings.window_height = 111, 222
+        pm = self._pm(w=1600, h=900)
+        pm._save_window_geometry()
+        self.assertEqual((settings.window_width, settings.window_height),
+                         (111, 222),
+                         "the size was stored for someone who asked us not to")
+
+    def test_a_maximized_window_stores_the_flag_not_the_big_size(self):
+        """Storing the maximized size would make un-maximizing on the next
+        launch restore to something nearly full screen -- the window would
+        never come back to the size the user actually chose."""
+        settings = self._settings()
+        settings.remember_window_size = True
+        settings.window_width, settings.window_height = 900, 600
+        pm = self._pm(w=2560, h=1400, maximized=True)
+        pm._save_window_geometry()
+        self.assertEqual((settings.window_width, settings.window_height),
+                         (900, 600),
+                         "the maximized size overwrote the floating one")
+        self.assertTrue(settings.window_maximized)
+
+    def test_a_torn_down_window_does_not_store_nonsense(self):
+        """osd-width reads 0 while the window is going away, and this runs
+        on exactly that path."""
+        settings = self._settings()
+        settings.remember_window_size = True
+        settings.window_width, settings.window_height = 1280, 720
+        pm = self._pm(w=0, h=0)
+        pm._save_window_geometry()
+        self.assertEqual((settings.window_width, settings.window_height),
+                         (1280, 720))
+
+
 class MinimizeOrderTest(_GeometryTest):
     """Releasing force_window destroys the window; the re-arm rides after."""
 
@@ -188,6 +333,8 @@ class WindowMixinIsWiredInTest(unittest.TestCase):
         self.assertTrue(issubclass(PlayerManager, WindowMixin))
         for name in ("set_browse_window", "browse_yield", "force_window",
                      "raise_window", "set_fullscreen", "toggle_fullscreen",
+                     "apply_browser_fullscreen",
+                     "_apply_browse_fullscreen",
                      "_sync_window_geometry", "_rearm_window_geometry",
                      "_save_window_geometry", "_set_force_window",
                      "_reopen_window_size"):

@@ -12,6 +12,16 @@ without a window; here the question is only whether this page feeds it the
 right numbers and at the right moments.
 """
 
+# Run as a script, this is what puts the repo root on sys.path -- without
+# it `jellyfin_mpv_shim` resolves to whatever is pip-installed. A no-op
+# under `discover`; tests/test_module_paths.py is the guard.
+if __name__ == "__main__":
+    import os
+    import sys
+
+    sys.path.insert(0, os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))))
+
 import io
 import os
 import tempfile
@@ -128,6 +138,102 @@ class ComicHarness(unittest.TestCase):
         return browser._page_for(browser.route)
 
 
+class TestTheVoIsNotPaintedOver(ComicHarness):
+    """A comic page is rendered by **mpv's VO**, and the browser's own page
+    background is a **bitmap** -- which composites ABOVE the VO. So anything
+    that forces a full-window backdrop paints over the comic.
+
+    Two features force one, for unrelated reasons, and neither knew about the
+    reader:
+
+    * a theme with `window_gradient` (the Windows Media Centre theme draws
+      one, `jf-wmc.json`);
+    * "Custom OSC" mode, where `_wants_opaque_backdrop()` paints an opaque
+      box to hide the idle screen that OSC draws over the VO background --
+      "no colour we give mpv can hide it. Ours is a bitmap, which composites
+      above OSD, and is the only thing that can."
+
+    Both have to stand down while a page is on the VO, and the observable is
+    the shape of the tree: `build()` returns the bare page when it wants no
+    backdrop and wraps it in a `Stack` when it does.
+    """
+
+    SIZE = (1280, 720)
+
+    def _backdrop(self, browser):
+        """The backdrop widget `build()` put behind the page, or None."""
+        from jellyfin_mpv_shim.mpvtk.widgets import Box, Gradient, Stack
+
+        tree = browser.build(self.SIZE)
+        if isinstance(tree, Stack) and tree.children:
+            first = tree.children[0]
+            if isinstance(first, (Gradient, Box)):
+                return type(first).__name__
+        return None
+
+    def _with_gradient(self):
+        """The real Windows Media Centre theme, by name, rather than a
+        hand-built gradient: it is the one that reported this, and a theme
+        that stopped carrying a gradient should retire this test rather than
+        have it keep passing against a fixture."""
+        from jellyfin_mpv_shim.mpvtk_browser import theme
+
+        applied = theme.apply("jf-wmc")
+        self.addCleanup(theme.apply, "default")
+        self.assertTrue(applied.get("window_gradient"),
+                        "jf-wmc no longer carries a window gradient")
+
+    def _with_custom_osc(self):
+        from unittest import mock
+
+        patcher = mock.patch(
+            "jellyfin_mpv_shim.mpv_options.resolve_osc_style",
+            return_value="custom")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_backdrop_is_drawn_when_nothing_is_on_the_vo(self):
+        """The premise, once per feature. Without it either assertion below
+        would pass on a build that never drew a backdrop at all -- which is
+        not hypothetical: written with the Custom OSC mock returning "mpv"
+        instead of "custom", this file reported a pass for a backdrop that
+        was never staged."""
+        for label, arm, want in (("gradient theme", self._with_gradient,
+                                  "Gradient"),
+                                 ("custom osc", self._with_custom_osc, "Box")):
+            with self.subTest(feature=label):
+                browser = self.open_comic()
+                # A route with nothing on the VO -- NOT the comic route with
+                # `_showing` popped, which the page sets again on its next
+                # build, so the premise would stage the very state it is
+                # supposed to be the control for.
+                browser.navigate({"kind": "home", "server": "srv1"})
+                arm()
+                self.assertEqual(
+                    self._backdrop(browser), want,
+                    "%s drew no backdrop, so its absence over a comic would "
+                    "prove nothing" % label)
+
+    def test_a_gradient_theme_stands_down_for_a_comic_page(self):
+        browser = self.open_comic()
+        browser.route["_showing"] = True
+        self._with_gradient()
+        self.assertIsNone(
+            self._backdrop(browser),
+            "the theme's window gradient is painted over the comic: the page "
+            "is on mpv's VO and this is a bitmap, which composites above it")
+
+    def test_custom_osc_stands_down_for_a_comic_page(self):
+        browser = self.open_comic()
+        browser.route["_showing"] = True
+        self._with_custom_osc()
+        self.assertIsNone(
+            self._backdrop(browser),
+            "Custom OSC's opaque backdrop is painted over the comic. It is "
+            "there to hide the OSC's idle screen, which cannot appear while "
+            "the VO is showing a page")
+
+
 class TestOpening(ComicHarness):
     def test_a_downloaded_comic_opens_on_its_first_page(self):
         browser = self.open_comic()
@@ -210,6 +316,13 @@ class TestPaging(ComicHarness):
     def test_a_page_entered_backwards_starts_at_its_bottom(self):
         """Paging back and landing at the top means scrolling down to see
         what you went back for, on every page you walk back through."""
+        # Fit-width explicitly: this test is about how a page TALLER
+        # than the window behaves, and it used to get that from the
+        # `comic_fit` default. The default is now "page", and a test
+        # that reads a default is a test of the default.
+        from jellyfin_mpv_shim.conf import settings
+
+        settings.comic_fit = "width"
         browser = self.open_comic()
         build_scene(browser)
         page = self.page(browser)
@@ -253,7 +366,28 @@ class TestPaging(ComicHarness):
 
 
 class TestPlacement(ComicHarness):
+    def test_the_default_opens_a_whole_page(self):
+        """The shipped default is Fit Page.
+
+        It was Fit Width, and on most window sizes that opens a comic zoomed
+        into the top of the page with the rest below the fold, which is not
+        what opening a book should look like [iw]. Pinned because it is a
+        decision: the four tests below that need fit-width now say so, and
+        this is the one that says what a reader who has chosen nothing gets.
+        """
+        from jellyfin_mpv_shim.conf import settings
+
+        self.assertEqual(settings.comic_fit, "page",
+                         "the shipped default changed without this test "
+                         "being part of the decision")
+        browser = self.open_comic()
+        build_scene(browser)
+        self.assertEqual(self.page(browser).mode(), "page")
+
     def test_the_first_page_is_fitted_to_the_width(self):
+        from jellyfin_mpv_shim.conf import settings
+
+        settings.comic_fit = "width"      # the mode this test is about
         browser = self.open_comic()
         build_scene(browser)
         view = browser.controller.picture_views[-1]
@@ -263,6 +397,13 @@ class TestPlacement(ComicHarness):
         self.assertGreater(view["zoom"], 0.0)
 
     def test_fit_page_is_smaller_than_fit_width(self):
+        # Fit-width explicitly: this test is about how a page TALLER
+        # than the window behaves, and it used to get that from the
+        # `comic_fit` default. The default is now "page", and a test
+        # that reads a default is a test of the default.
+        from jellyfin_mpv_shim.conf import settings
+
+        settings.comic_fit = "width"
         browser = self.open_comic()
         build_scene(browser)
         page = self.page(browser)
@@ -324,6 +465,13 @@ class TestPlacement(ComicHarness):
     def test_resizing_the_window_replaces_the_page(self):
         """The window is what the zoom is measured against, so a resize
         moves it — and the page is only redrawn when something asks."""
+        # Fit-width explicitly: this test is about how a page TALLER
+        # than the window behaves, and it used to get that from the
+        # `comic_fit` default. The default is now "page", and a test
+        # that reads a default is a test of the default.
+        from jellyfin_mpv_shim.conf import settings
+
+        settings.comic_fit = "width"
         browser = self.open_comic()
         build_scene(browser, size=(1280, 720))
         before = browser.controller.picture_views[-1]["zoom"]
@@ -381,6 +529,13 @@ class TestGestures(ComicHarness):
         """mpv's pan is measured in the scaled picture (measured — see
         tests/test_picture_view.py). Handing over the window's size instead
         makes every drag wrong by whatever the zoom is."""
+        # Fit-width explicitly: this test is about how a page TALLER
+        # than the window behaves, and it used to get that from the
+        # `comic_fit` default. The default is now "page", and a test
+        # that reads a default is a test of the default.
+        from jellyfin_mpv_shim.conf import settings
+
+        settings.comic_fit = "width"
         browser = self.open_comic()
         page = self.page(browser)
         page._place()
@@ -849,3 +1004,58 @@ class TestChrome(ComicHarness):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FailedPageDoesNotRetryForeverTest(ComicHarness):
+    """The comic reader's re-show guard is wrong on both arms.
+
+    The `elif archive is not None and not _showing` arm -- the one that
+    re-shows a page after the browser yielded to playback and came back --
+    has no `_error` guard and no in-flight marker. `_show_page`'s `failed`
+    sets `_error` and invalidates; `done` is what sets `_showing`. So on a
+    failure `_showing` stays False, the next render re-enters the same arm,
+    and it dispatches again: one pool job and one full scene build per
+    iteration, at render-loop rate, on the shared api pool.
+
+    And `close()` pops `_showing` and `_comic` but keeps `_error` -- while the
+    OTHER arm, the re-open, is `_error`-guarded. So leaving a comic on a bad
+    page and coming back finds the archive gone and the re-open refused: the
+    in-place recovery (`done` clears `_error` on the first page that reads)
+    becomes unreachable the moment the user does the natural thing and leaves.
+    """
+
+    def test_a_failing_page_is_not_re_extracted_every_repaint(self):
+        browser = self.open_comic()
+        build_scene(browser)
+        page = self.page(browser)
+        calls = []
+
+        def boom(index):
+            calls.append(index)
+            raise OSError("No space left on device")
+
+        browser.route["_comic"].page_path = boom
+        browser.route.pop("_showing", None)      # as a yield leaves it
+        browser.route["_error"] = "page 2 is corrupt"
+
+        for _ in range(5):
+            build_scene(browser)
+
+        self.assertLessEqual(
+            len(calls), 1,
+            "the failing page was re-extracted on every repaint: %d "
+            "extractions across five renders" % len(calls))
+
+    def test_leaving_and_returning_can_recover(self):
+        """`close()` gives up the archive, so the error it left describes a
+        page of a comic we are no longer holding."""
+        browser = self.open_comic()
+        build_scene(browser)
+        route = browser.route
+        route["_error"] = "page 2 is corrupt"
+
+        self.page(browser).close()
+        self.assertIsNone(route.get("_error"),
+                          "the error outlived the archive it described, so "
+                          "the re-open on the way back in is refused and the "
+                          "comic is dead for the session")

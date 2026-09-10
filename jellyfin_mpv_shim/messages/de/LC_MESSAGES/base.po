@@ -6,8 +6,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-08-30 22:19-0400\n"
-"PO-Revision-Date: 2026-08-27 11:04+0000\n"
+"POT-Creation-Date: 2026-09-07 17:35-0400\n"
+"PO-Revision-Date: 2026-09-06 13:13+0000\n"
 "Last-Translator: MrPlow <joachim.huffer@gmail.com>\n"
 "Language-Team: German <https://translate.jellyfin.org/projects/jellyfin/"
 "jellyfin-mpv-shim/de/>\n"
@@ -509,6 +509,11 @@ msgid "Night Mode (Auto Volume Adj)"
 msgstr "Nacht Modus (Automatische Lautstärken Regelung)"
 
 #: jellyfin_mpv_shim/mpvtk_browser/app.py
+#: jellyfin_mpv_shim/mpvtk_browser/auth.py
+msgid "Locked"
+msgstr "Gesperrt"
+
+#: jellyfin_mpv_shim/mpvtk_browser/app.py
 msgid "Failed to load. Check the connection."
 msgstr "Laden fehlgeschlagen. Überprüfen Sie die Verbindung."
 
@@ -752,10 +757,6 @@ msgid "Could not connect. Please check your details."
 msgstr "Verbindung fehlgeschlagen. Bitte überprüfen Sie die Anmeldedaten."
 
 #: jellyfin_mpv_shim/mpvtk_browser/auth.py
-msgid "Locked"
-msgstr "Gesperrt"
-
-#: jellyfin_mpv_shim/mpvtk_browser/auth.py
 #: jellyfin_mpv_shim/mpvtk_browser/pages/home.py
 msgid "Connecting to your server…"
 msgstr "Verbinde mit ihrem Server…"
@@ -826,6 +827,10 @@ msgstr "Angesehen"
 #: jellyfin_mpv_shim/mpvtk_browser/pages/books.py
 msgid "Favorite"
 msgstr "Favorit"
+
+#: jellyfin_mpv_shim/mpvtk_browser/components/detail.py
+msgid "Web"
+msgstr ""
 
 # seeded from jellyfin-web: HeaderVideos
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
@@ -1393,16 +1398,12 @@ msgid "Jellyfin UI"
 msgstr "Jellyfin UI"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-msgid "MPV UI with thumbnails"
-msgstr "MPV UI mit Vorschaubildern"
-
-#: jellyfin_mpv_shim/mpvtk_browser/config.py
-msgid "MPV built-in default"
-msgstr "MPV integrierter Standard"
+msgid "MPV UI"
+msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Custom OSC"
-msgstr ""
+msgstr "Eigener OSC"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "No player controls"
@@ -1731,8 +1732,24 @@ msgid "Window Buttons in the Top Bar"
 msgstr "Fensterbuttons in oberer Leiste"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
+#, fuzzy
+#| msgid "Window Buttons in the Top Bar"
+msgid "Keep Window Buttons in Full Screen"
+msgstr "Fensterbuttons in oberer Leiste"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Hide the Desktop Title Bar"
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Player Controls Style"
 msgstr "Stil der Wiedergabesteuerung"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+#, fuzzy
+#| msgid "Enable thumbnail previews"
+msgid "Enable Trickplay Thumbnails"
+msgstr "Miniaturvorschauen aktivieren"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Load All Seek Previews at Once"
@@ -1762,6 +1779,10 @@ msgstr "Covergröße"
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Full-Width Backdrops"
 msgstr "Hintergründe in voller Breite"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "12-Hour Clock"
+msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Grid Spacing"
@@ -1804,12 +1825,23 @@ msgid "Fullscreen Library Browser"
 msgstr "Vollbildschirm Bibliotheksbrowser"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Block Player Keybinds While Browsing"
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Always Bind Arrow Keys to Player Controls"
 msgstr "Pfeiltasten immer an Wiedergabekontrolle binden"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Player Controls Activation Key"
 msgstr "Wiedergabekontrolle Aktivierungsschlüssel"
+
+# seeded from jellyfin-web: SelectAll
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+#, fuzzy
+#| msgid "Select All"
+msgid "Select Key"
+msgstr "Alles auswählen"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Shading Behind the Player Controls"
@@ -1822,6 +1854,12 @@ msgstr "Wenn die Spielersteuerung ausgeblendet wird"
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Hide the Player Controls After (seconds)"
 msgstr "Bedienfeld nach (Sekunden) ausblenden"
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+#, fuzzy
+#| msgid "When the Player Controls Hide"
+msgid "Shrink the Player Controls on a Narrow Window"
+msgstr "Wenn die Spielersteuerung ausgeblendet wird"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Mouse Back/Forward Buttons Skip Chapters"
@@ -1898,11 +1936,34 @@ msgid ""
 "with SDL2 gamepad support; if yours lacks it this setting is ignored and the "
 "log says so. Any button can be reassigned in your input.conf."
 msgstr ""
+"Bewege mit dem D-Pad oder linken Stick, suche mit dem rechten Stick, "
+"Schulter Knöpfe für Seiten, Start fürs Menü. Ein Controller kennt keinen "
+"Fokus. Er wird diese App erreichen auch wenn ein anderes Fenster vorne ist. "
+"Benötigt ein MPV das mit SDL2 Gamepad Unterstützung gebaut ist; Wenn es bei "
+"deinem fehlt, wird diese Einstellung ignoriert und das im Log ausgegeben. "
+"Alle Knöpfe können in deine input.conf neu zugewiesen werden."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
 "Turn this on for a controller whose A button is on the right rather than at "
 "the bottom (Switch Pro, most 8BitDo pads)."
+msgstr ""
+"Stelle dies an, wenn sich der A Button bei deinem Controller rechts und "
+"nicht unten befindet (Switch Pro, meiste 8BitDo Pads)."
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"Stops MPV's own shortcuts -- picture adjustment, screenshots, subtitle and "
+"audio switching -- from acting while you are in the library, where there is "
+"no video for them to act on. Turn it off to use your own MPV key bindings "
+"there."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"Activates whatever is highlighted, in the library and on the player "
+"controls. An mpv key name; changing it hands Enter back to MPV. The game "
+"controller's Confirm button and a phone's Select follow it."
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
@@ -1924,9 +1985,14 @@ msgstr ""
 "möglicherweise noch nicht gesehen hast."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
+#, fuzzy
+#| msgid ""
+#| "Off gives MPV's own mouse behaviour instead: drag the video to move the "
+#| "window, and right click to pause. Double click is full screen either way."
 msgid ""
 "Off gives MPV's own mouse behaviour instead: drag the video to move the "
-"window, and right click to pause. Double click is full screen either way."
+"window, and the right button does whatever your MPV config gives it. Double "
+"click is full screen either way."
 msgstr ""
 "Ausgeschaltet wird stattdessen das eigene Mausverhalten von MPV verwendet: "
 "Ziehe das Video, um das Fenster zu verschieben, und klicke mit der rechten "
@@ -2032,6 +2098,30 @@ msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
+"Full screen has no title bar anywhere and nothing to move or maximize, so "
+"the buttons are normally hidden there. Turn this on to keep a way out of "
+"full screen that is not a keyboard shortcut."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"Asks the desktop for no title bar on the player window, so the top bar above "
+"is the only one. Pairs with the setting above: on \"Only when the window has "
+"no title bar\" the buttons appear as soon as this is on. Leave both off "
+"unless you want them, since a window with neither can be awkward to move on "
+"some desktops."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"Shows a preview frame while you drag the seek bar. Works with every player "
+"control style, including your own OSC script if it supports thumbfast. The "
+"images are fetched from the server per video, which costs disk space and "
+"memory -- tens of MB for an episode, a few hundred for a long film."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
 "Seek previews are normally fetched a few minutes at a time around where you "
 "are seeking, so scrubbing somewhere new waits briefly. Turn this on to load "
 "them all up front instead: nothing ever waits, but a long film can cost "
@@ -2132,23 +2222,46 @@ msgstr ""
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Overrides the theme's cover size. Also on the View menu of any library."
 msgstr ""
+"Überschreibt die Covergröße des Themes. Auch im Ansichtenmenü jeder "
+"Bibliothek."
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"Show times of day as \"8:30 PM\" rather than \"20:30\" — the Live TV guide "
+"and its air times, and the \"Ends at\" labels on a detail page and the "
+"player controls."
+msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
 "The controls have to stay legible over any frame. \"None\" gives the text a "
 "drop shadow instead of shading the picture behind it."
 msgstr ""
+"Die Steuerelemente müssen über jedem Bild lesbar bleiben. \"Keine\" gibt dem "
+"Text einen Schlagschatten anstelle das Bild dahinter abzudunkeln."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
 "\"Hide unless hovered\" keeps them up only while the pointer is on them, "
 "paused or not."
 msgstr ""
+"„Ausblenden, solange der Mauszeiger nicht darüber ist“ sorgt dafür, dass sie "
+"nur so lange angezeigt werden, wie sich der Mauszeiger darüber befindet, "
+"unabhängig davon, ob pausiert oder nicht."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
 "0 hides them as soon as the pointer is not on them, and forces \"Hide unless "
 "hovered\"."
+msgstr ""
+"0 blendet sich aus, sobald der Zeiger nicht über ihnen ist und erzwingt "
+"\"Ausblenden , solange der Mauszeiger nicht darüber ist\"."
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"Narrowing the window shrinks the controls until the smallest button reaches "
+"the accessibility minimum, instead of dropping buttons sooner. Off keeps the "
+"older, larger floor."
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
@@ -2156,12 +2269,17 @@ msgid ""
 "During playback only; in the library those buttons stay Back and Forward. "
 "Off by default because they are easy to hit by accident on some mice."
 msgstr ""
+"Nur während der Wiedergabe; in der Bibliothek bleiben diese Buttons Zurück "
+"und Vorwärts. Standardmäßig aus, weil sie mit einigen Mäusen einfach "
+"getroffen werden können."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 #, no-python-format
 msgid ""
 "\"Follow display\" uses the scale your desktop reports, which is 100% on X11."
 msgstr ""
+"\"Anzeige folgen\" verwendet die Größe, die dein Desktop angibt. Diese ist "
+"100% auf X11."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
@@ -2171,18 +2289,29 @@ msgid ""
 "captions are ellipsized, and what needs to be bigger is the whole interface, "
 "which is Interface Scale."
 msgstr ""
+"Skaliert nur den Text. Die Oberflächenskalierung oben verändert die Größe "
+"von allem, auch Artwork, Abständen und Steuerelementen. Verwende deshalb "
+"diese Einstellung wenn nur die Worte zu klein sind und nicht die gesamte "
+"Oberfläche. Es hört bei 150% auf: Jenseits davon sind die meisten "
+"Kacheltexte abgeschnitten und was dann größer sein muss, ist die gesamte "
+"Oberfläche (Oberflächenskalierung verwenden)."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
 "Nothing renders smaller than this, whatever Text Size works out to. Raises "
 "the smallest labels without enlarging headings, which a percentage cannot do."
 msgstr ""
+"Nichts wird kleiner als das ausgebeben, egal welche Textgröße eingestellt "
+"ist. Macht die kleinsten Beschriftungen größer, ohne Überschriften zu "
+"vergrößern - etwas, das mit Prozentangaben nicht geht."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
 "\"Default\" changes nothing and lets MPV (and your own mpv.conf) decide. "
 "Pick a mode only if you are sending audio to a receiver."
 msgstr ""
+"\"Standard\" ändert nichts und lässt MPV (und deine eigene mpv.conf) "
+"entscheiden. Wähle nur einen Modus, wenn du Audio an einen Receiver sendest."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
@@ -2190,29 +2319,42 @@ msgid ""
 "surround fits down an optical cable. Turn this off if the encoder causes "
 "audio delay; those tracks become stereo instead."
 msgstr ""
+"Audio, das nicht direkt an deinen Receiver gesendet werden kann, wird zu AC3 "
+"enkodiert (die einzige Möglichkeit wie Surround durch ein optisches Kabel "
+"passt). Stelle dies ab, wenn der Encoder Audioverzögerungen verursacht; die "
+"Spuren werden dann Stereo ausgegeben."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
 "\"hq\" offers heavier profiles. Pick it if you have a fast graphics card."
 msgstr ""
+"\"hq\" bietet leistungsstärkere Profile. Wähle es, wenn du eine schnelle "
+"Grafikkarte hast."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
 "Leave on Automatic unless video breaks when a profile is loaded. This only "
 "applies while a profile is active, and OpenGL can cost you HDR output."
 msgstr ""
+"Lass es auf Automatisch, es sei denn Video kann nicht gespielt werden wenn "
+"ein Profil geladen ist. Dies gilt nur wenn ein Profil aktiv ist. OpenGL kann "
+"de HDR Ausgabe verhinden."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
 "In pixels, before interface scaling. The A- and A+ buttons in the reader "
 "change this too."
 msgstr ""
+"In Pixeln, bevor die Oberfläche skaliert. Die A- und A+ Buttons im Reader "
+"ändern dies auch."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
 "How a comic page is fitted to the window when you open it. The reader's own "
 "buttons change this too."
 msgstr ""
+"Wie eine Comicseite ans Fenster angepasst wird, wenn du sie öffnest. Die "
+"Buttons des Readers ändern dies auch."
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
@@ -2220,6 +2362,9 @@ msgid ""
 "it is enabled, because the volume has to be adjusted before your receiver "
 "gets the audio."
 msgstr ""
+"Gleicht laute Effekte und leisen Dialog aus. Ist dies aktiviert, wird "
+"Passthrough abgeschaltet, weil die Lautstärke angepasst werden muss, bevor "
+"der Receiver den Ton erhält."
 
 # seeded from jellyfin-web: HeaderStatus
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
@@ -3739,6 +3884,7 @@ msgid "More Like This"
 msgstr "Ähnliches"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/detail.py
+#: jellyfin_mpv_shim/mpvtk_browser/tiles.py
 msgid "Go to Series"
 msgstr ""
 
@@ -4942,6 +5088,22 @@ msgstr "Server entfernen"
 msgid "There is nothing here to queue."
 msgstr ""
 
+#: jellyfin_mpv_shim/mpvtk_browser/timefmt.py
+#, python-brace-format
+msgctxt "12-hour clock"
+msgid "{time} {period}"
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/timefmt.py
+msgctxt "12-hour clock"
+msgid "AM"
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/timefmt.py
+msgctxt "12-hour clock"
+msgid "PM"
+msgstr ""
+
 # seeded from jellyfin-web: Search
 #: jellyfin_mpv_shim/mpvtk_browser/views.py
 #: jellyfin_mpv_shim/mpvtk_browser/window_chrome.py
@@ -5105,6 +5267,10 @@ msgid "Enable SVP"
 msgstr "SVP aktivieren"
 
 #: jellyfin_mpv_shim/sync/manager.py
+msgid "The downloads are already in that folder."
+msgstr ""
+
+#: jellyfin_mpv_shim/sync/manager.py
 msgid ""
 "Can't change the download folder while a download is in progress. Wait for "
 "it to finish, then try again."
@@ -5113,8 +5279,29 @@ msgstr ""
 "Warte bis er fertig ist und versuche es wieder."
 
 #: jellyfin_mpv_shim/sync/manager.py
+#, fuzzy
+#| msgid "That folder already contains downloads. Choose an empty folder."
+msgid ""
+"That folder is inside the current download folder. Choose one outside it."
+msgstr "Dieser Ordner enthält bereits Downloads. Wähle einen leeren Ordner."
+
+#: jellyfin_mpv_shim/sync/manager.py
+#, fuzzy
+#| msgid "Can't create that folder. Check the path and its permissions."
+msgid "Can't read that folder. Check the path and its permissions."
+msgstr ""
+"Dieser Ordner kann nicht erstellt werden. Prüfe den Pfad und die "
+"Berechtigungen."
+
+#: jellyfin_mpv_shim/sync/manager.py
 msgid "That folder already contains downloads. Choose an empty folder."
 msgstr "Dieser Ordner enthält bereits Downloads. Wähle einen leeren Ordner."
+
+#: jellyfin_mpv_shim/sync/manager.py
+msgid ""
+"That folder isn't empty. Choose an empty folder — the download folder is "
+"managed by this app and anything else in it can be moved or removed."
+msgstr ""
 
 #: jellyfin_mpv_shim/sync/manager.py
 msgid "Can't create that folder. Check the path and its permissions."
@@ -5127,6 +5314,12 @@ msgid "A download is still finishing. Wait for it to stop, then try again."
 msgstr ""
 "Ein Download wird immer noch fertig gestellt. Warte bis er stoppt, dann "
 "versuche es erneut."
+
+#: jellyfin_mpv_shim/sync/manager.py
+msgid ""
+"There isn't enough space on that drive to move the downloads. Free some "
+"space and try again — nothing was moved."
+msgstr ""
 
 #: jellyfin_mpv_shim/sync/manager.py
 msgid ""
@@ -5333,6 +5526,56 @@ msgstr "Videowiedergabeprofil"
 #: jellyfin_mpv_shim/video_profile.py
 msgid "Select Shader Profile"
 msgstr "Shaderprofil wählen"
+
+msgctxt "setting value"
+msgid "Default"
+msgstr "Standard"
+
+msgctxt "media stream flag"
+msgid "Default"
+msgstr "Standard"
+
+msgctxt "playback control"
+msgid "Repeat"
+msgstr "Wiederholen"
+
+msgctxt "guide badge"
+msgid "Repeat"
+msgstr "Wiederholen"
+
+#, fuzzy
+msgctxt "form label"
+msgid "Confirm"
+msgstr "Bestätigen"
+
+#, fuzzy
+msgctxt "dialog heading"
+msgid "Confirm"
+msgstr "Bestätigen"
+
+msgctxt "subtitle position"
+msgid "Top"
+msgstr "Oben"
+
+#, fuzzy
+msgctxt "list position"
+msgid "Top"
+msgstr "Oben"
+
+msgctxt "subtitle position"
+msgid "Bottom"
+msgstr "Unten"
+
+#, fuzzy
+msgctxt "list position"
+msgid "Bottom"
+msgstr "Unten"
+
+#~ msgid "MPV UI with thumbnails"
+#~ msgstr "MPV UI mit Vorschaubildern"
+
+#~ msgid "MPV built-in default"
+#~ msgstr "MPV integrierter Standard"
 
 #, fuzzy
 #~| msgid ""

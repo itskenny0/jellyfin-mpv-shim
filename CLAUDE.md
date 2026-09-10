@@ -17,12 +17,16 @@ the line you are about to add, so an inline comment cannot warn you.
 | Editing `player.py` or its mixins (`player_audio.py`, `player_reporting.py`, `player_window.py`, `mpv_options.py`, `mpv_events.py`) | [docs/mpv-backends.md](docs/mpv-backends.md) |
 | Any browser shell work — routes, pages, loading, navigation (`mpvtk_browser/`) | [docs/browser-shell.md](docs/browser-shell.md) |
 | Drawing anything new with the toolkit (widgets, layout, overlays) | [jellyfin_mpv_shim/mpvtk/GUIDE.md](jellyfin_mpv_shim/mpvtk/GUIDE.md) |
+| Baking text into a bitmap — captions, the mirror, the epub reader (`mpvtk/pilfont.py`) | [jellyfin_mpv_shim/mpvtk/GUIDE.md](jellyfin_mpv_shim/mpvtk/GUIDE.md) section 12 |
 | Adding or changing a server query or `Fields` list | [docs/jellyfin-api-notes.md](docs/jellyfin-api-notes.md) |
 | Anything about startup, shutdown, the tray, single-instance or the gamepad | [docs/architecture.md](docs/architecture.md) |
 | Adding a config key, or moving one between settings tabs | [docs/settings-curation.md](docs/settings-curation.md) |
 | Touching watched/played state, or the download catalog (`sync/`) | [docs/offline-sync.md](docs/offline-sync.md) |
 | Trickplay, the seek-preview bubble, or anything handing mpv a file to `overlay-add` (`trickplay.py`, `bifdecode.py`, `thumbfast.lua`) | [docs/artwork-pipeline.md](docs/artwork-pipeline.md) §11 |
+| Anything that resolves an audio or subtitle track (`media.py`, `sync/offline_media.py`, `_apply_remembered_tracks`, `configure_streams`) | [docs/track-selection.md](docs/track-selection.md) |
+| Anything that hands mpv a URL or a header, or fetches from the server outside the apiclient | [docs/auth-headers.md](docs/auth-headers.md) |
 | Writing a test, or adding/extending a fake | [docs/testing.md](docs/testing.md) |
+| Acting on a review finding, or anything that looks obviously wrong in an old file | [docs/do-not-fix.md](docs/do-not-fix.md) |
 
 **`docs/mpv-backends.md` is essential before any player work.** Three examples of
 what is in it and cannot be inlined: mpv is **not re-created between queue items**, so
@@ -64,14 +68,17 @@ means **the mouse cursor never hides again** for the rest of the session.
   every pinned sha256 in seconds — pass it the Flathub manifest, which is usually the
   one that has drifted. See `docs/packaging.md`.
 - Tests: `xvfb-run -a python3 -m unittest discover tests` (stdlib unittest, no extra
-  deps) — **~7 minutes**. Integration matrix:
-  `xvfb-run -a python3 tests/integration/run_integration.py` — ~6.5 minutes.
+  deps) — **~2m15s**. Integration matrix:
+  `xvfb-run -a python3 tests/integration/run_integration.py` — **~10 minutes**.
 - Faster unit runs: `xvfb-run -a python3 tools/run_tests_parallel.py` — the same
-  4,900 tests one process per module, **~64s**. Same import semantics as
+  ~5,500 tests one process per module, **~30s**. Same import semantics as
   `discover`; a per-module timeout means a hang is a reported failure, and each
   worker gets its own process group so a kill cannot orphan an mpv. Put
   `xvfb-run` in front of *it*, not the workers. Do not parallelize the
   integration matrix — its legs are serial on purpose (docs/testing.md §9).
+  (Runtimes measured 2026-09-05 on a 16-core box, and they had drifted in both
+  directions — the unit suite was quoted at 7 minutes and the matrix at 6.5.
+  Treat them as the shape of the wait, not a benchmark.)
 - **Tee a full run to a file** rather than piping it through `tail`/`grep`. At
   these runtimes, one look at a failure you did not keep costs another run, and
   `run_integration.py`'s summary prints only a return code per leg.
@@ -270,13 +277,16 @@ colour name into a new global while the real one silently kept its old value.
 
 ## Optional dependencies are load-bearing
 
-Project policy (CONTRIBUTING.md): **everything beyond the four required deps must
+Project policy (CONTRIBUTING.md): **everything beyond the five required deps must
 degrade gracefully** when its package is missing or broken. `mpv_shim.py:main` and
 `player.py` both demonstrate the pattern — `try: import optional_thing` inside a guard,
 then a feature flag or a fallback.
 
-Required: `python-mpv`, `python-mpv-jsonipc`, `jellyfin-apiclient-python`, `requests`.
-Everything else (GUI, mirror, Discord, Windows niceties) is an `extras_require` group.
+Required: `python-mpv`, `python-mpv-jsonipc`, `jellyfin-apiclient-python`,
+`requests`, and **`pillow`** -- not optional since the in-player browser replaced
+the Tk one, because every tile, the playback HUD and the cast screen are
+rasterized with it and logging in at all goes through that browser
+(`pyproject.toml:18-29`). Everything else (GUI, mirror, Discord, Windows niceties) is an `extras_require` group.
 New features touching outside dependencies follow the same `try/except ImportError` +
 fallback pattern; don't add a hard import.
 
@@ -304,7 +314,12 @@ the audit tooling are in `docs/testing.md`.
 User-facing strings use gettext via `i18n.py`'s `_()`. After adding or changing them:
 
 1. `./regen_pot.sh` — updates `base.pot` and nothing else. Commit it.
-2. `./gen_pkg.sh --skip-build` compiles `.po` → `.mo`. `.mo` files are gitignored.
+2. **Write the new string's `#.` translator context into `base.pot`.**
+   `tests/test_pot_context.py` fails until you do, and the regeneration
+   preserves what is there. A Weblate translator sees the English and a
+   filename, so say where the string is, what kind of control it labels, and
+   what each placeholder holds. `docs/i18n.md` §9.
+3. `./gen_pkg.sh --skip-build` compiles `.po` → `.mo`. `.mo` files are gitignored.
 
 **Never run `./regen_pot.sh --merge`, and never touch the per-locale `.po` files,
 unless explicitly asked.** The `.pot` is the template Weblate reads; filling the 86
@@ -323,8 +338,11 @@ volunteer work.
 **One word, two meanings: use `_p(context, string)`.** gettext keys on the English, so
 a string reused in two senses collapses to one entry and no language can tell them
 apart. A context is part of the key, so adding one to a string that did not need it
-discards every existing translation of it. Known cases: `Record`, `Channels`,
-`Download`, `None`. Extraction rationale and seeding: `docs/i18n.md`.
+discards every existing translation of it — **`tools/po_recontext.py` is what carries
+them across instead**, and it is the one other thing besides `po_lint.py --fuzzy` that
+may write to a `.po`. Known cases: `Record`, `Channels`, `Download`, `None`, `Default`,
+`Later`, `Confirm`, `Repeat`, `Top`/`Bottom`. Extraction rationale, the two ways a
+two-sense msgid gets found, and the rescue: `docs/i18n.md` §6 and §10.
 
 ## Documentation Reference
 
@@ -338,10 +356,13 @@ discards every existing translation of it. Known cases: `Record`, `Channels`,
 | [docs/readers.md](docs/readers.md) | books, audiobooks, the epub reader and the comic reader |
 | [docs/live-tv.md](docs/live-tv.md) | the Live TV screens, guide, timers and self-refresh |
 | [docs/offline-sync.md](docs/offline-sync.md) | who may write watched state and in which direction; the sweep schedule; what `UserDataChanged` does and does not announce |
+| [docs/track-selection.md](docs/track-selection.md) | the four things that decide a track and the order between them; why `-1` and `None` are different memories |
+| [docs/auth-headers.md](docs/auth-headers.md) | when mpv gets the `Authorization` header vs a token in the URL, and the sidecar rule that spans both |
 | [docs/testing.md](docs/testing.md) | the SyncPlay suites, the fakes discipline and its case histories, the journal |
 | [docs/packaging.md](docs/packaging.md) | Windows/FriBiDi, the ARM64 job, `tools/msgfmt.py`, Flatpak, version spelling |
 | [docs/i18n.md](docs/i18n.md) | xgettext, location granularity, `--merge`, seeding from jellyfin-web |
 | [docs/settings-curation.md](docs/settings-curation.md) | adding a config key, which tab and why, and **whether a change takes effect before a restart** |
 | [docs/configuration.md](docs/configuration.md) | the user-facing settings reference (enforced by a test) |
+| [docs/do-not-fix.md](docs/do-not-fix.md) | code that reads as a defect and is not, ground already traced clean, settled decisions, and what is still open |
 | [docs/PERMISSION_GAPS.md](docs/PERMISSION_GAPS.md) | what breaks without each Jellyfin user permission |
-| [jellyfin_mpv_shim/mpvtk/GUIDE.md](jellyfin_mpv_shim/mpvtk/GUIDE.md) | the mpvtk toolkit itself: widgets, layout, the ASS/bitmap z-order constraint |
+| [jellyfin_mpv_shim/mpvtk/GUIDE.md](jellyfin_mpv_shim/mpvtk/GUIDE.md) | the mpvtk toolkit itself: widgets, layout, the ASS/bitmap z-order constraint; text faces, bidi and colour emoji (12) |

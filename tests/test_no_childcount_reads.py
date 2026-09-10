@@ -24,6 +24,16 @@ an *absence*, and there is no scene in which "nobody consulted ChildCount"
 is visible.
 """
 
+# Run as a script, this is what puts the repo root on sys.path -- without
+# it `jellyfin_mpv_shim` resolves to whatever is pip-installed. A no-op
+# under `discover`; tests/test_module_paths.py is the guard.
+if __name__ == "__main__":
+    import os
+    import sys
+
+    sys.path.insert(0, os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))))
+
 import ast
 import pathlib
 import unittest
@@ -79,7 +89,8 @@ class NoChildCountReadsTest(unittest.TestCase):
         `"ChildCount": ...` key the filter above silently reclassifies it
         as a read, and this says so in one line instead of failing the
         real test with a confusing message."""
-        text = (PKG / "mpvtk_browser" / "repository.py").read_text()
+        text = (PKG / "mpvtk_browser" / "repository.py").read_text(
+            encoding="utf-8")
         self.assertIn('"ChildCount": len(members),', text)
 
 

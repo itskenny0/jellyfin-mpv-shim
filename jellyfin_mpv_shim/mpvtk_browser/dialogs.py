@@ -1048,19 +1048,39 @@ class DialogsMixin:
     def _on_clipboard_error(self, op, need):
         """Neither MPV's clipboard nor a desktop helper could be used.
 
-        MPV only gained an X11 clipboard backend in 0.41 (its
-        --clipboard-backends default is win32,mac,wayland,vo), so on an
-        older MPV under X11 copy and paste do nothing at all. Silence
-        reads as the text field being broken; say what to install.
-        The renderer raises this at most once per session."""
+        MPV only gained an X11 clipboard backend in 0.41, so on an older
+        MPV under X11 copy and paste do nothing at all. Silence reads as
+        the text field being broken; say what to install.
+        The renderer raises this at most once per session.
+
+        **The "or use MPV 0.41 or newer" half used to be said to everyone,
+        and on Wayland it is wrong** -- mpv's x11 clipboard backend declines
+        to start whenever WAYLAND_DISPLAY is set unless
+        `--clipboard-xwayland=yes`, which defaults to no, so no upgrade
+        helps there. #739's reporter was on a Flatpak already running master
+        and said as much: *"it is assumed that the mentioned mpv version
+        from the error is already being used ... suggests something more is
+        going on."* They were right, and the advice sent them after the
+        wrong thing.
+
+        `need` carries the session: the renderer picks the package from it
+        (`clip_tools`), so wl-clipboard means Wayland and xclip/xsel mean
+        X11. On X11 the upgrade advice is genuinely useful and stays."""
         if op == "copy":
             text = _("Copying to the clipboard is not available.")
         else:
             text = _("Pasting from the clipboard is not available.")
-        if need:
+        if need in ("xclip", "xsel"):
+            # X11: both remedies are real, and this msgid is unchanged so
+            # its existing translations survive.
             text += " " + (
                 _('Install the "%(package)s" package (for example '
                   '"apt install %(package)s"), or use MPV 0.41 or newer.')
+                % {"package": need})
+        elif need:
+            text += " " + (
+                _('Install the "%(package)s" package (for example '
+                  '"apt install %(package)s").')
                 % {"package": need})
         else:
             text += " " + _("Use MPV 0.41 or newer.")
@@ -1077,7 +1097,7 @@ class DialogsMixin:
         truncated. `_message` had worked this out and used
         `chrome.paragraph`; this one had not.
         """
-        title = title or _("Confirm")
+        title = title or _p("dialog heading", "Confirm")
         yes = yes or _("OK")
 
         def build():

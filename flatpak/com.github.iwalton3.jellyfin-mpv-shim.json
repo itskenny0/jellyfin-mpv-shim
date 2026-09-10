@@ -64,9 +64,13 @@
                     "url": "https://github.com/mpv-player/mpv.git",
                     "//branch-note": "No `branch` key, on purpose. flatpak-builder VERIFIES that a named branch is at the pinned commit, so `branch: master` beside a commit out of master's history breaks the build on the next upstream push -- which for mpv is most days. Commit alone is the pin that holds. flatpak/README.md, and tools/check_flatpak_pins.py reports the pairing.",
                     "commit": "182fa6ca49f455cadb884858f386e2f00540aeb7",
+                    "//checker-floor-note": "`versions` is load-bearing, not decoration. The pin above is a master COMMIT and the checker can only order TAGS, so with no floor every run proposes v0.41.0 as an update -- which is a DOWNGRADE that would undo the #687 fix described above (it opened flathub/com.github.iwalton3.jellyfin-mpv-shim#78). Do not drop the checker to silence that: the point of keeping it is the notification when the next real mpv release lands, which is the moment to leave master. Raise the floor to the tag being left behind whenever the pin moves.",
                     "x-checker-data": {
                         "type": "git",
-                        "tag-pattern": "^v([\\d.]+)$"
+                        "tag-pattern": "^v([\\d.]+)$",
+                        "versions": {
+                            ">": "0.41.0"
+                        }
                     }
                 }
             ],
@@ -249,6 +253,28 @@
             ]
         },
         "shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json",
+        {
+            "//": "Pillow is installed from its SDIST below, and it enables Raqm -- bidi reorder, Arabic joining and GPOS kerning -- only if it finds libraqm at BUILD time. org.gnome.Sdk 50 ships harfbuzz, fribidi and freetype but NO raqm, and Pillow's build says nothing when it is absent: it just produces a _imagingft with no Raqm support, and every baked string is then laid out with Layout.BASIC. Measured on the shipped 3.0.0 Flatpak: right-to-left text unjoined and unreordered, and nothing kerned anywhere -- which mpvtk.metrics then feeds to every ellipsize and wrap decision. MUST stay ahead of the module that pip-installs the app.",
+            "name": "libraqm",
+            "buildsystem": "meson",
+            "config-opts": [
+                "-Dtests=false",
+                "-Ddocs=false"
+            ],
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://github.com/HOST-Oman/libraqm/releases/download/v0.11.0/raqm-0.11.0.tar.xz",
+                    "sha256": "3d0add115f7d4a9410d3377462ed3c05e86342193ef984183e4380e3787b2d4c",
+                    "x-checker-data": {
+                        "type": "json",
+                        "url": "https://api.github.com/repos/HOST-Oman/libraqm/releases/latest",
+                        "version-query": ".tag_name | sub(\"^v\"; \"\")",
+                        "url-query": "\"https://github.com/HOST-Oman/libraqm/releases/download/v\" + $version + \"/raqm-\" + $version + \".tar.xz\""
+                    }
+                }
+            ]
+        },
         {
             "name": "jellyfin-mpv-shim",
             "buildsystem": "simple",

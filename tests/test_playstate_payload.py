@@ -7,6 +7,16 @@ of "tested but never reaches the screen" this UI keeps producing. These
 tests come at it from the other side.
 """
 
+# Run as a script, this is what puts the repo root on sys.path -- without
+# it `jellyfin_mpv_shim` resolves to whatever is pip-installed. A no-op
+# under `discover`; tests/test_module_paths.py is the guard.
+if __name__ == "__main__":
+    import os
+    import sys
+
+    sys.path.insert(0, os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))))
+
 import sys
 import unittest
 from unittest import mock
@@ -28,8 +38,16 @@ class _Player:
     fullscreen = False
     demuxer_cache_state = None
 
-    def show_text(self, *a, **kw):
+    def __init__(self):
+        #: Recorded, not swallowed. A stand-in that drops what it is handed
+        #: makes the OSD-prompt branch unreachable while reporting a pass --
+        #: which is what left "does the seek-to-skip prompt appear" checked
+        #: by an `assertIn` against update()'s SOURCE.
+        self.texts = []
+
+    def show_text(self, text, *a, **kw):
         """An automatic skip announces itself on the OSD."""
+        self.texts.append(text)
 
 
 class _EmptyQueue:
@@ -418,8 +436,13 @@ class TestTheButtonSurvivesSeekToSkipBeingOff(unittest.TestCase):
         pm.should_send_timeline = False
         return pm
 
-    def _hud_skip_after_update(self, in_group=False, ready=False, **flags):
+    def _hud_skip_after_update(self, in_group=False, ready=False,
+                               osc_style=None, mpvtk_active=None, **flags):
         pm = self._pm(in_group=in_group, ready=ready)
+        if osc_style is not None:
+            pm._osc_style_resolved = osc_style
+        if mpvtk_active is not None:
+            pm.mpvtk_active = mpvtk_active
         self._last_pm = pm
         patches = [mock.patch.object(settings, k, v)
                    for k, v in flags.items()]
@@ -428,6 +451,76 @@ class TestTheButtonSurvivesSeekToSkipBeingOff(unittest.TestCase):
             self.addCleanup(p.stop)
         PlayerManager.update(pm)
         return pm._hud_skip
+
+    def _prompts(self):
+        return [t for t in self._last_pm._player.texts if "Skip" in t]
+
+    def test_the_skip_prompt_falls_back_to_the_osd_without_a_hud(self):
+        """The HUD's Skip button is the mpvtk surface for "ask" mode; with
+        no HUD the OSD "Seek to Skip" prompt is the one left.
+
+        Was an `assertIn('== "mpvtk"')` against `update()`'s SOURCE, which
+        passes for any arrangement of that string -- including the one this
+        pair of tests exists to tell apart."""
+        from jellyfin_mpv_shim.conf import settings
+
+        with mock.patch.object(settings, "skip_intro_on_seek", True):
+            self.assertIsNone(
+                self._hud_skip_after_update(osc_style="none",
+                                            segment_intro="ask"))
+        self.assertTrue(self._prompts(),
+                        "no HUD and no OSD prompt either: the segment is "
+                        "unskippable")
+
+    def test_the_osd_prompt_is_silent_when_seeking_would_not_skip(self):
+        """The message is "Seek to Skip X" and `skip_intro_on_seek` is OFF by
+        default, so on a classic OSC it told the user to make a gesture that
+        does nothing -- for the whole of every intro, every episode.
+
+        Reported: "Seek to skip doesn't seem to actually work via keyboard,
+        but I have 'Skip intro on seek' turned off so the prompt shouldn't
+        appear."
+        """
+        from jellyfin_mpv_shim.conf import settings
+
+        with mock.patch.object(settings, "skip_intro_on_seek", False):
+            self._hud_skip_after_update(osc_style="none", segment_intro="ask")
+        self.assertEqual([], self._prompts(),
+                         "the prompt named a gesture that is switched off")
+
+    def test_the_osd_prompt_returns_when_the_gesture_works(self):
+        """The control -- and the half a blanket suppression would break."""
+        from jellyfin_mpv_shim.conf import settings
+
+        with mock.patch.object(settings, "skip_intro_on_seek", True):
+            self._hud_skip_after_update(osc_style="none", segment_intro="ask")
+        self.assertTrue(self._prompts(),
+                        "seeking skips, but nothing said so")
+
+    def test_the_hud_suppresses_the_osd_prompt(self):
+        self.assertIsNotNone(
+            self._hud_skip_after_update(osc_style="mpvtk",
+                                        segment_intro="ask"))
+        self.assertEqual([], self._prompts(),
+                         "both surfaces offered the same skip")
+
+    def test_casting_gets_neither_a_detached_renderer_nor_the_osd(self):
+        """Reported: "seek to skip" shows when casting.
+
+        `mpvtk_active` is false while the renderer is detached -- which is
+        what casting is -- and it was ANDed into the same flag that decides
+        whether the OSD text is the fallback. Those are two questions: there
+        IS a HUD, it is simply not attached this moment, and a cast target
+        has no local keyboard to seek with. The segment is still tracked, so
+        the playstate carries `skip_label` for whatever is driving.
+        """
+        self.assertIsNotNone(
+            self._hud_skip_after_update(osc_style="mpvtk",
+                                        mpvtk_active=False,
+                                        segment_intro="ask"),
+            "the segment was not tracked, so nothing can offer the skip")
+        self.assertEqual([], self._prompts(),
+                         "the OSD prompt appeared on a cast target")
 
     def test_a_group_is_offered_the_button_instead_of_being_skipped(self):
         """SyncPlay used to turn segment handling off entirely -- no auto
@@ -748,18 +841,76 @@ class TestNoPlayerControls(unittest.TestCase):
                                self._pm("mpvtk")):
             self.assertTrue(gw.use_hud())
 
-    def test_the_skip_prompt_falls_back_to_the_osd(self):
-        """The HUD's Skip button is the mpvtk surface for "ask" mode. With
-        no HUD the OSD "Seek to Skip" prompt is the one left, and it is
-        already what any non-mpvtk style gets -- so this is a check that
-        the branch keys off the style rather than off having a browser."""
-        import inspect
-
-        src = inspect.getsource(PlayerManager.update)
-        self.assertIn('== "mpvtk"', src)
 
     def test_the_setting_is_gone_rather_than_migrated(self):
         self.assertFalse(hasattr(settings, "enable_osc"))
+
+
+class ResumingIntoAnIntroDoesNotSkipItTest(unittest.TestCase):
+    """Reported: "If the video is quit and resumed while inside an intro, it
+    skips it on open without user input."
+
+    `_on_seeking` reads any forward seek made while `is_in_intro` as the user
+    asking to skip -- that is what `skip_intro_on_seek` is. The resume seek on
+    a fresh start is a forward seek, and it never claimed the exemption that
+    the UI's own seeks have, so the segment was skipped before the user had
+    touched anything.
+
+    A method rather than two statements at the call site: the claim and the
+    seek have to stay together, and a name is what stops the next edit
+    separating them.
+    """
+
+    def _pm(self):
+        pm = PlayerManager.__new__(PlayerManager)
+        pm._player = _Player()
+        pm.do_not_handle_pause = False
+        pm.is_in_intro = True
+        pm.playback_time_before_seek = None
+        pm.last_seek = None
+        pm._last_ui_seek_time = 0.0
+        pm.skips = []
+        pm.skip_intro = lambda: pm.skips.append(1)
+        pm.syncplay = type("S", (), {"is_enabled": staticmethod(
+            lambda: False)})()
+        return pm
+
+    def _seek_round_trip(self, pm, before, after):
+        """mpv reports a seek as `seeking` true then false."""
+        pm._player.playback_time = before
+        pm._on_seeking("seeking", True)
+        pm._player.playback_time = after
+        pm._on_seeking("seeking", False)
+
+    def test_a_resume_into_an_intro_leaves_it_alone(self):
+        from jellyfin_mpv_shim.conf import settings
+
+        pm = self._pm()
+        with mock.patch.object(settings, "skip_intro_on_seek", True):
+            pm._apply_resume_offset(30.0)
+            self._seek_round_trip(pm, 0.0, 30.0)
+        self.assertEqual(pm._player.playback_time, 30.0,
+                         "the resume did not seek at all")
+        self.assertEqual(pm.skips, [],
+                         "resuming inside an intro skipped it with no input")
+
+    def test_a_real_forward_seek_still_skips(self):
+        """The control. The feature is the whole point of the setting, and a
+        fix that exempted every seek would switch it off."""
+        from jellyfin_mpv_shim.conf import settings
+
+        pm = self._pm()
+        with mock.patch.object(settings, "skip_intro_on_seek", True):
+            self._seek_round_trip(pm, 10.0, 40.0)
+        self.assertEqual(pm.skips, [1], "a user forward seek did not skip")
+
+    def test_the_setting_still_governs(self):
+        from jellyfin_mpv_shim.conf import settings
+
+        pm = self._pm()
+        with mock.patch.object(settings, "skip_intro_on_seek", False):
+            self._seek_round_trip(pm, 10.0, 40.0)
+        self.assertEqual(pm.skips, [])
 
 
 class TestMediaSegmentTypes(unittest.TestCase):
@@ -897,3 +1048,107 @@ class TestSegmentSettingsMigration(unittest.TestCase):
 
         cfg = self._migrated(skip_intro_enable=False)
         self.assertEqual(cfg.config_version, CONFIG_VERSION)
+
+
+class LoopFileNeverOutlivesAudioTest(unittest.TestCase):
+    """`loop-file` is a global mpv option that outlives the item it was set
+    for (docs/mpv-backends.md), and only audio may loop.
+
+    It used to be written at the very end of `_play_media` -- past the
+    `if not loaded: return` that a failed start takes. So a video whose load
+    failed kept whatever the previous item had set, and if that was a track
+    playing under repeat-one it stayed "inf". Setting it before mpv is handed
+    the file means a video cannot inherit a loop however the start ends.
+    """
+
+    #: Needles are the STATEMENTS, with their indentation -- not bare
+    #: substrings. The prose around this code names `if not loaded:` and
+    #: `loop-file`, so a looser match found the comment instead of the line
+    #: and the test measured the wording rather than the order.
+    WRITE = "\n            self._player.loop_file ="
+    PLAY = "\n                self._player.play(self.url)"
+    RETURN = "\n        if not loaded:"
+
+    def _src(self):
+        import inspect
+
+        from jellyfin_mpv_shim import player as player_mod
+
+        src = inspect.getsource(player_mod.PlayerManager._play_media)
+        for needle in (self.WRITE, self.PLAY, self.RETURN):
+            self.assertIn(needle, src,
+                          "the statement this test orders has moved or been "
+                          "reworded; the ordering is the point, so re-anchor "
+                          "it rather than deleting the test")
+        return src
+
+    def test_it_is_neutralised_before_mpv_opens_the_file(self):
+        src = self._src()
+        self.assertLess(
+            src.index(self.WRITE), src.index(self.PLAY),
+            "loop-file is written after mpv has the file, so a video can "
+            "start under a loop inherited from the previous item")
+
+    def test_it_is_neutralised_before_a_failed_load_can_return(self):
+        """The half that actually bit: the early return, not the play call."""
+        src = self._src()
+        self.assertLess(
+            src.index(self.WRITE), src.index(self.RETURN),
+            "a failed load returns before loop-file is written, leaving the "
+            "previous item's value set")
+
+    def test_the_audio_test_does_not_depend_on_mpv_state(self):
+        """`_current_is_audio` reads the ITEM, not mpv's track list, which is
+        what lets the write happen before anything has been demuxed. If it
+        ever starts asking mpv, the write above has to move back."""
+        from jellyfin_mpv_shim.player import PlayerManager
+
+        pm = PlayerManager.__new__(PlayerManager)
+        pm._video = type("V", (), {"item": {"Type": "Episode",
+                                            "MediaType": "Video"}})()
+        self.assertFalse(pm._current_is_audio())
+        pm._video = type("V", (), {"item": {"Type": "Audio",
+                                            "MediaType": "Audio"}})()
+        self.assertTrue(pm._current_is_audio())
+
+    def test_the_decision_is_about_the_INCOMING_item(self):
+        """The half the ordering tests above cannot see.
+
+        The write happens before `self._video = video`, so asking the player
+        answers about the OUTGOING item: a film started after a track under
+        repeat-one got loop-file "inf" -- the exact case the write exists to
+        prevent -- and the first track after a film got "no", so repeat-one
+        silently did nothing. Asserting the ORDER of the statements, and that
+        `_current_is_audio` reads metadata, both pass against that.
+        """
+        from jellyfin_mpv_shim.player import PlayerManager, _item_is_audio
+
+        pm = PlayerManager.__new__(PlayerManager)
+        audio = type("V", (), {"item": {"Type": "Audio",
+                                        "MediaType": "Audio"}})()
+        film = type("V", (), {"item": {"Type": "Movie",
+                                       "MediaType": "Video"}})()
+
+        # The player still holds the track; the film is what is starting.
+        pm._video = audio
+        self.assertTrue(pm._current_is_audio())
+        self.assertFalse(
+            _item_is_audio(film),
+            "the loop decision would be made from the outgoing track, so a "
+            "film started under repeat-one loops")
+        pm._video = film
+        self.assertTrue(
+            _item_is_audio(audio),
+            "the first track after a film would not loop under repeat-one")
+
+    def test_the_write_asks_about_the_incoming_video(self):
+        """...and the production line actually uses it."""
+        import inspect
+
+        from jellyfin_mpv_shim import player as player_mod
+
+        src = inspect.getsource(player_mod.PlayerManager._play_media)
+        write = src[src.index("self._player.loop_file"):][:220]
+        self.assertIn("_item_is_audio(video)", write,
+                      "the loop-file write asks the player, which still holds "
+                      "the previous item at this point in the start")

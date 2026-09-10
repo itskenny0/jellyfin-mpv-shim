@@ -12,7 +12,7 @@ core's ``navigate`` / ``nav_stack``.
 
 import logging
 
-from ..i18n import _
+from ..i18n import _, _p
 from ..mpvtk.widgets import (
     Box,
     Busy,
@@ -110,6 +110,15 @@ class AuthMixin:
                 self._locked = False
                 self.show_login()
                 return
+            # Also here, not only on the branch above: switching user is the
+            # OTHER way off the lock screen, and `_render_locked` offers it
+            # precisely so a locked user cannot lock the whole client out.
+            # `set_source` stopped clearing the flag (a server connecting must
+            # not open the gate), so without this the switch lands back on the
+            # lock screen -- and if the new user has no PIN, `verify_pin`
+            # answers False for every entry, so nothing can ever unlock it
+            # again for the life of the process.
+            self._locked = False
             self.set_source(source)
         self.run_async(work, done, ep)
 
@@ -130,7 +139,8 @@ class AuthMixin:
             rows += [
                 self._pin_field(_("New PIN"), "ps-new", state, "new",
                                 on_submit=save),
-                self._pin_field(_("Confirm"), "ps-confirm", state, "confirm",
+                self._pin_field(_p("form label", "Confirm"), "ps-confirm",
+                                state, "confirm",
                                 on_submit=save),
                 Checkbox(_("Require this PIN at startup"), state["startup"],
                          id="ps-startup",
@@ -331,6 +341,7 @@ class AuthMixin:
                         "cancelled": False}
         self.invalidate()
         ep = self._epoch
+        before = self._known_server_uuids()
 
         def on_code(code):
             qc = route.get("_qc")
@@ -350,7 +361,7 @@ class AuthMixin:
             route.pop("_qc", None)
             if ok:
                 self._login_error = None
-                self._after_login()
+                self._after_login(before)
             else:
                 self._login_error = _("Quick Connect was not approved.")
         self.run_async(work, done, ep)
@@ -369,6 +380,7 @@ class AuthMixin:
         self._login_error = _("Connecting…")
         self.invalidate()
         ep = self._epoch
+        before = self._known_server_uuids()
 
         def work():
             return self.controller.add_server(
@@ -377,21 +389,52 @@ class AuthMixin:
         def done(ok):
             if ok:
                 self._login_error = None
-                self._after_login()
+                self._after_login(before)
             else:
                 self._login_error = _(
                     "Could not connect. Please check your details.")
         self.run_async(work, done, ep)
 
-    def _after_login(self):
+    def _known_server_uuids(self):
+        """The servers the current source has, before a login adds one."""
+        try:
+            return {s.get("uuid") for s in (self.source.servers() or [])}
+        except Exception:
+            return set()
+
+    def _after_login(self, before=None):
+        """Land on the server that was just added, not the last one browsed.
+
+        `set_source` with no uuid asks `_pick_server`, whose fallback is
+        `get_last_server()` -- right for a reconnect and wrong here, because
+        adding a server IS a request to look at it. Adding one from the
+        server manager dropped you back on the previous server's home, which
+        reads as the login having done nothing.
+
+        Identified by difference rather than by plumbing a uuid back through
+        `add_server` -> `clientManager.login` -> `_finalize_login`: a login
+        can also re-authenticate a server already in the list (and
+        `force_unique` deliberately reuses its uuid), and there the honest
+        answer is "nothing new", which is exactly what an empty difference
+        says. `before=None` keeps the old behaviour for any caller that did
+        not sample it.
+        """
         source = None
         if self.controller is not None:
             try:
                 source = self.controller.rebuild_source()
             except Exception:
                 log.warning("rebuild_source failed", exc_info=True)
-        if source is not None:
-            self.set_source(source)
+        if source is None:
+            return
+        added = None
+        if before is not None:
+            try:
+                added = next((s.get("uuid") for s in (source.servers() or [])
+                              if s.get("uuid") not in before), None)
+            except Exception:
+                log.debug("could not identify the new server", exc_info=True)
+        self.set_source(source, server_uuid=added)
 
     # -------------------------------------------------------------- locked
 
@@ -597,6 +640,12 @@ class AuthMixin:
                 else:
                     self.show_login()
                 return
+            # Here, not in set_source: answering the PIN is what unlocks, and
+            # set_source is also reached by a server connecting or the health
+            # check reconnecting -- which used to clear the gate on its own.
+            # Before set_source, because navigation is refused while the flag
+            # is up and set_source lands on a route.
+            self._locked = False
             self.set_source(source)
         self.run_async(work, done, ep)
 

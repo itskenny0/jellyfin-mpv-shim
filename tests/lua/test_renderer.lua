@@ -280,11 +280,23 @@ ok(last_event("commit") == nil, "ESC reverts rather than committing")
 
 -- ========================================================= clipboard
 
--- mpv's clipboard/text is not universal: --clipboard-backends defaults to
--- win32,mac,wayland,vo and the x11 backend only arrived in 0.41, so an
--- X11 session under mpv 0.40 answers "property unavailable" both ways.
+-- mpv's clipboard/text is not universal: the x11 backend only arrived in
+-- 0.41, so an X11 session under mpv 0.40 answers "property unavailable"
+-- both ways. (The default list is win32,mac,wayland,x11,vo -- x11 IS in
+-- it. This said otherwise, in a TEST, which is why nothing caught the
+-- same error at the three production sites. See renderer.lua's clip_tools
+-- for why x11 still does not save a Wayland session.)
 -- Copy and paste were pcall'd, and mp.set_property signals failure by
 -- RETURNING nil rather than raising -- so both silently did nothing.
+
+-- The `update-clipboard` capability is probed once and cached for the life
+-- of the script (like `clip_tools`), so it has to be decided before the
+-- first paste below -- not in the #739 block further down, which is where
+-- the first version of this set it and got a warm cache instead.
+-- `test_renderer_lua.py` runs this file again with the flag set.
+if os.getenv("JMS_TEST_NO_CLIP_UPDATE") then
+    fake.commands_available = {}         -- an mpv <= 0.41
+end
 
 local function subprocess_calls()
     local out = {}
@@ -383,6 +395,87 @@ fake.key("mpvtk_k_ctrl_x")
 local cut = last_event("change")
 ok(cut == nil, "cut keeps the text when the copy could not happen",
    cut and cut.value or "")
+
+-- #739: the property is OUTDATED until the client asks for a refresh.
+-- mpv's x11 and wayland backends are the only ones with an `update_data`
+-- hook and `--clipboard-monitor` defaults to no, so a read without
+-- `update-clipboard` returns the stale value -- empty, for a backend that
+-- has never fetched. Measured at our mpv pin on an X11 session: with text
+-- on the clipboard the property read empty before the command and correct
+-- after. So paste fell through to the CLI helpers on *every* Linux paste,
+-- and the Flatpak ships none of them -- which is the whole bug report.
+--
+-- **Two mutually exclusive sessions, because the capability probe is
+-- cached for the life of the script** (as `clip_tools` is). One process
+-- cannot see both answers, so `test_renderer_lua.py` runs this file again
+-- with JMS_TEST_NO_CLIP_UPDATE set -- the same trick it already uses to
+-- pin an X11 and a Wayland session.
+fake.reset_events()
+fake.unavailable = {}
+fake.log.commands = {}
+fake.clipboard_needs_update = true
+
+if os.getenv("JMS_TEST_NO_CLIP_UPDATE") then
+    -- mpv <= 0.41 has no `update-clipboard`; it is master-only. And
+    -- `mp.command_native` does not raise for a command mpv lacks -- it
+    -- returns nil and mpv logs "Command 'update-clipboard' not found." at
+    -- ERROR level. So the probe has to be a probe: issuing it anyway would
+    -- put an error line in the log on every paste, on a supported version.
+    fake.log.props["clipboard/text"] = "unreachable"
+    -- The READ path invokes the tool directly; only copy goes through a
+    -- shell (for the pipe). Same shape as the fallback paste test above.
+    fake.subprocess = function(t)
+        if t.args and t.args[1] == WANT_GET then
+            return { status = 0, stdout = "via helper" }
+        end
+        return { status = -1, stdout = "" }
+    end
+    scene({ textbox("clip739", "") })
+    click("clip739")
+    fake.key("mpvtk_k_ctrl_v")
+    local issued = false
+    for _, c in ipairs(fake.log.commands) do
+        if type(c) == "table" and c[1] == "update-clipboard" then
+            issued = true
+        end
+    end
+    ok(not issued, "an mpv without the command is not asked for it")
+    local chb = last_event("change")
+    ok(chb ~= nil and chb.value == "via helper",
+       "and paste still reaches the desktop helper",
+       chb and chb.value or "no change event")
+else
+    fake.subprocess = nil        -- no helper installed, like the Flatpak
+    fake.log.props["clipboard/text"] = "from the clipboard"
+    scene({ textbox("clip739", "") })
+    click("clip739")
+    fake.key("mpvtk_k_ctrl_v")
+    local ch739 = last_event("change")
+    ok(ch739 ~= nil and ch739.value == "from the clipboard",
+       "ctrl+v refreshes mpv's clipboard before reading it (#739)",
+       ch739 and ch739.value or "no change event")
+
+    -- And the refresh must stay BOUNDED. Measured against a clipboard owner
+    -- that is alive and does not answer (a SIGSTOPped xclip still holding
+    -- the selection): the wait burns the WHOLE timeout -- 10ms, 50ms and
+    -- 200ms timeouts blocked 10.1, 50.1 and 200.1ms. A healthy clipboard
+    -- returns in 0.2ms, so the number is a ceiling on a wedged owner and
+    -- not a budget for a working one.
+    local upd739
+    for _, c in ipairs(fake.log.commands) do
+        if type(c) == "table" and c[1] == "update-clipboard" then
+            upd739 = c
+        end
+    end
+    ok(upd739 ~= nil, "the refresh was actually issued")
+    if upd739 then
+        ok(type(upd739[3]) == "number" and upd739[3] > 0 and upd739[3] <= 50,
+           "the refresh is bounded, or a wedged owner stalls the UI",
+           tostring(upd739[3]))
+    end
+end
+
+fake.reset_clipboard()
 
 fake.unavailable = {}
 fake.subprocess = nil
@@ -1515,6 +1608,12 @@ fake.set_overlay_cost(0)
 
 --- Full-width artwork rows, `n` of them, optionally with a chip drawn on
 --- one and optionally missing the first (scrolled out of view).
+---
+--- A row keeps its id when a chip lands on it. That is an assumption about
+--- the Python side, and it was false: the Stack that floats the chip renamed
+--- the row under it, because a node with no id of its own is keyed by its
+--- path. So everything below measured a case the app never sent -- the cheap
+--- one. tests/test_tile_play_chip.py is what holds the id still.
 local function strip_page(opts)
     opts = opts or {}
     local nodes = {}
@@ -1701,6 +1800,148 @@ ok(fake.log.keybinds["mpvtk_nav_UP"] ~= nil,
 ok(fake.log.keybinds["mpvtk_nav_ENTER"] ~= nil,
    "browse came back from a summoned HUD with ENTER dead")
 fake.send("mpvtk-hud", "no")
+
+-- ================================================== the wheel over the HUD
+
+-- Same trade as the thumb buttons, one layer further in. Browse takes the
+-- wheel outright; a summoned playback HUD has nothing on its bar that
+-- scrolls, so holding the section there answers every notch with nothing
+-- while the user's own `WHEEL_UP add volume 5` sits behind it, unreachable
+-- for as long as the controls are up (#711). It takes the wheel BACK for
+-- the things it draws that do scroll -- a track picker, the gear menu, the
+-- Playback Info panel -- which is what makes this a release rather than a
+-- removal.
+
+eq(fake.log.enabled["mpvtk_wheel"], true,
+   "browse does not have the wheel")
+
+fake.send("mpvtk-hud", "yes", fake.token({ hide = 4, mode = "hover" }))
+fake.observe("mouse-pos", { x = 600, y = 300, hover = true })
+fake.observe("mouse-pos", { x = 600, y = 310, hover = true })  -- summons
+scene({ { id = "hud-bar", t = "rect", x = 0, y = 640, w = 1280, h = 80 } })
+fake.advance(0.1)
+fake.fire_timers()
+eq(fake.log.enabled["mpvtk_wheel"], false,
+   "a summoned HUD kept the wheel, so the user's own binding is dead "
+   .. "for as long as the bar is up")
+
+-- A track picker is the case the release must not break: its popup is the
+-- one thing on the bar with more rows than it can show.
+scene({ { id = "hud-bar", t = "rect", x = 0, y = 640, w = 1280, h = 80 },
+        { id = "dd", t = "dropdown", x = 500, y = 300, w = 200, h = 30,
+          size = 18, items = { "One", "Two", "Three" }, sel = 0 } })
+fake.advance(0.1)
+fake.fire_timers()
+eq(fake.log.enabled["mpvtk_wheel"], false,
+   "a picker that is merely ON the bar took the wheel back")
+click("dd")                      -- open it
+fake.advance(0.1)
+fake.fire_timers()
+eq(fake.log.enabled["mpvtk_wheel"], true,
+   "an open track picker cannot be scrolled")
+
+-- ...and it goes again when the popup does. Closed by dropping the node
+-- from the scene, because reconcile is what clears `dd_open` and a click
+-- elsewhere would also move the pointer.
+scene({ { id = "hud-bar", t = "rect", x = 0, y = 640, w = 1280, h = 80 } })
+fake.advance(0.1)
+fake.fire_timers()
+eq(fake.log.enabled["mpvtk_wheel"], false,
+   "the wheel stayed claimed after the picker closed")
+
+-- A MENU is not a claimant, and this is the assertion that says why the
+-- predicate lists on_wheel's consumers rather than everything that looks
+-- interactive. menu_geometry sizes itself to `#items`, so every row of a
+-- gear or context menu is on screen and a notch there can never spend
+-- itself -- holding the wheel for one would be #711 again with a different
+-- overlay on top.
+scene({ { id = "hud-bar", t = "rect", x = 0, y = 640, w = 1280, h = 80 },
+        { id = "hud-menu", t = "menu", x = 900, y = 400, w = 250, rh = 30,
+          size = 16, items = { "Playback Info", "Subtitles" } } })
+fake.advance(0.1)
+fake.fire_timers()
+eq(fake.log.enabled["mpvtk_wheel"], false,
+   "an open gear menu took the wheel it has no way to spend")
+
+-- Nor is a modal, by itself. The Playback Info panel is a Dialog whose BODY
+-- is a VScroll (hud.py `hud-info-scroll`); the scroller is the claimant and
+-- the dialog is where it happens to live, which is why a short panel with
+-- nothing to scroll leaves the wheel alone.
+scene({ { id = "hud-bar", t = "rect", x = 0, y = 640, w = 1280, h = 80 },
+        { id = "dlg", t = "layer", kind = "modal", mod = true,
+          x = 340, y = 200, w = 600, h = 320 } })
+fake.advance(0.1)
+fake.fire_timers()
+eq(fake.log.enabled["mpvtk_wheel"], false,
+   "a dialog with nothing to scroll took the wheel")
+
+scene({ { id = "hud-bar", t = "rect", x = 0, y = 640, w = 1280, h = 80 },
+        { id = "dlg", t = "layer", kind = "modal", mod = true,
+          x = 340, y = 200, w = 600, h = 320 },
+        vscroll("hud-info-scroll", 200, 900, { mod = true }) })
+fake.advance(0.1)
+fake.fire_timers()
+eq(fake.log.enabled["mpvtk_wheel"], true,
+   "the Playback Info panel's own body cannot be scrolled")
+
+-- ...and only its OWN body. A scroller on the page behind an open dialog is
+-- not a claimant, because scroll_at will not hand it the notch either --
+-- the dialog owns the wheel while it is up, and a section enabled over a
+-- target the hit test refuses is a notch that dies in the gap between them.
+scene({ { id = "hud-bar", t = "rect", x = 0, y = 640, w = 1280, h = 80 },
+        vscroll("behind", 200, 900),
+        { id = "dlg", t = "layer", kind = "modal", mod = true,
+          x = 340, y = 200, w = 600, h = 320 } })
+fake.advance(0.1)
+fake.fire_timers()
+eq(fake.log.enabled["mpvtk_wheel"], false,
+   "a scroller behind an open dialog claimed the wheel for it")
+
+-- ...and a bare scroll container is enough on its own, which is what keeps
+-- the next list somebody puts on the bar from arriving dead.
+scene({ { id = "hud-bar", t = "rect", x = 0, y = 640, w = 1280, h = 80 },
+        vscroll("hud-list", 200, 900) })
+fake.advance(0.1)
+fake.fire_timers()
+eq(fake.log.enabled["mpvtk_wheel"], true,
+   "a scroller drawn straight onto the HUD cannot be scrolled")
+
+-- One that FITS is not one of those. The question is scroll_at's --
+-- `scroll_max > 0` -- and not "is there a scroller", because layout.py
+-- reserves a scrollbar for any view that has one rather than for one that
+-- overflows (see the gutter block above).
+scene({ { id = "hud-bar", t = "rect", x = 0, y = 640, w = 1280, h = 80 },
+        vscroll("hud-fits", 600, 400) })
+fake.advance(0.1)
+fake.fire_timers()
+eq(fake.log.enabled["mpvtk_wheel"], false,
+   "a scroller with nothing to scroll took the wheel anyway")
+
+-- A page's wheel CLAIM is the one input change with no frame behind it: the
+-- keys arrive over a bar that is already drawn, so nothing is invalidated
+-- and the render that would otherwise carry the decision never comes. No
+-- fire_timers between the claim and the assertion, deliberately -- that is
+-- the whole property.
+fake.send("mpvtk-keys", fake.token({ keys = { "WHEEL_UP", "WHEEL_DOWN" } }))
+eq(fake.log.enabled["mpvtk_wheel"], true,
+   "a wheel claim waited for a frame that was never going to come")
+fake.send("mpvtk-keys", fake.token({ keys = {} }))
+eq(fake.log.enabled["mpvtk_wheel"], false,
+   "the wheel stayed claimed after the page dropped it")
+
+-- And browse gets it back unconditionally, including down the no-op
+-- mpvtk-active path the thumb section needed above: a section the HUD
+-- turned off stays off for the session otherwise, which here is a library
+-- that cannot be scrolled from the first video played.
+fake.send("mpvtk-active", "yes")
+eq(fake.log.enabled["mpvtk_wheel"], true,
+   "browse came back from a summoned HUD with the wheel still declined")
+fake.send("mpvtk-hud", "no")
+scene({})
+fake.advance(0.1)
+fake.fire_timers()
+eq(fake.log.enabled["mpvtk_wheel"], true,
+   "a render after browse resumed took the wheel away again")
 
 -- ============================================== scrollbar gutter is painted
 
@@ -2746,6 +2987,58 @@ fake.key("mbtn_right")
 ok(not did("cycle", "pause"),
    "click-to-pause on: right click is not a second way to pause")
 
+-- ...and with the HUD HIDDEN, which is most of playback. A4, and the other
+-- half of #737's right-click story.
+--
+-- `on_rclick`'s bare-video pause requires `state.phud.shown`, and
+-- `phud_bind_summon` binds `mbtn_left` when click_pauses is ON and nothing
+-- at all when it is off -- so with right-click-to-pause and the bar
+-- auto-hidden there was no path to pause by mouse. That used to be covered
+-- by mpv's own default, and our pin move took it away: v0.41.0 binds
+-- MBTN_RIGHT to `cycle pause`, master binds it to
+-- `script-binding select/context-menu` (65a1852ba3), and the flatpak moved
+-- to master for an unrelated HDR fix.
+hud_engage({ hide = 4, mode = "hover", click = false })
+hud_pointer(600, 300)          -- off the controls, onto the picture
+fake.reset_events()
+hud_wait()
+ok(hud_hidden(), "premise: the HUD engaged and then auto-hid")
+-- Asserted through the binding rather than `fake.key("mbtn_right")`,
+-- because the fake dispatches by binding NAME and cannot model mpv's
+-- section stack (fake_mp says so itself) -- `mbtn_right` there reaches the
+-- mouse section's handler, while in real mpv a FORCED binding outranks the
+-- section. So: the binding must exist while the HUD is hidden, and it must
+-- pause.
+ok(fake.log.keybinds["mpvtk_phud_rclick"] ~= nil,
+   "mpv modality: the right button is bound while the HUD is hidden (A4)")
+fake.log.commands = {}
+if fake.log.keybinds["mpvtk_phud_rclick"] then
+    fake.key("mpvtk_phud_rclick")
+end
+ok(did("cycle", "pause"),
+   "mpv modality: right click pauses with the HUD hidden too (A4)")
+
+-- The control, both ways round: click-to-pause on must not gain a second
+-- pause button, and the left button must keep dragging the window in mpv
+-- modality rather than pausing.
+hud_engage({ hide = 4, mode = "hover", click = true })
+hud_pointer(600, 300)
+fake.reset_events()
+hud_wait()
+eq(fake.log.keybinds["mpvtk_phud_rclick"], nil,
+   "click-to-pause on: the right button is not taken with the HUD hidden")
+fake.log.commands = {}
+fake.key("mbtn_right")
+ok(not did("cycle", "pause"),
+   "click-to-pause on: right click is not a second pause with the HUD hidden")
+
+-- And the release, which the pairing lint also insists on: leaving
+-- mpvtk_phud_rclick bound after the HUD disengages would be #737 again
+-- with the other button.
+fake.send("mpvtk-hud", "no")
+eq(fake.log.keybinds["mpvtk_phud_rclick"], nil,
+   "the right-button binding is released when the HUD disengages")
+
 -- ------------- ...but "no node" is not "bare video" while something floats
 --
 -- node_at() answers with clickable SCENE nodes, and a modal's body, a
@@ -2910,6 +3203,49 @@ fake.log.commands = {}
 fake.key("mbtn_left_dbl")
 ok(not did("cycle", "fullscreen"),
    "double-clicking empty library background toggled full screen")
+fake.send("mpvtk-active", "no")
+
+-- ------------- and the state NONE of the three fall-throughs can answer
+--
+-- All three of them -- click, double click and right click on bare video --
+-- open with `state.phud.mode and state.phud.shown`, and `phud.mode` is only
+-- ever true under `osc_style` mpvtk. Give the window to a lua OSC and the
+-- mode never comes on, so with `mpvtk_mouse` still enabled every button
+-- reaches a handler that has no branch for it and stops there: the picture
+-- is unreachable by mouse and mpv's own bindings never see the key.
+--
+-- That is #724 / #726, and the repair is one level up -- the app sends
+-- `mpvtk-active no` so the sections drop to priority -1 and mpv wins the
+-- mouse (asserted above, and `tests/test_classic_osc_mouse.py` pins that the
+-- app actually sends it on the transitions a video goes through). What THIS
+-- pins is why that is load-bearing rather than tidy, and it is the case a
+-- fixture cannot reach if `phud.mode` is set for it: with the mode off, the
+-- fall-throughs are dead code and their absence is silent.
+fake.send("mpvtk-hud", "no")
+fake.send("mpvtk-active", "yes")
+scene({})                               -- bare video, no node anywhere
+repaint()
+fake.mouse(640, 360)
+fake.reset_events()
+fake.send("mpvtk-debug", fake.token({ cmd = "state" }))
+ok((last_event("debug_state") or {}).phud_mode ~= true,
+   "the no-HUD case was set up with HUD mode ON, so it proves nothing")
+-- One button per log. `did` scans everything recorded since the last
+-- reset, so sharing a log lets a left click that wrongly paused answer the
+-- RIGHT click's assertion too -- three assertions, one of them measuring
+-- the others. Measured: it happens.
+fake.log.commands = {}
+fake.key("mbtn_left")
+ok(not did("cycle", "pause"),
+   "with no HUD mode a bare-video click reached the pause fall-through")
+fake.log.commands = {}
+fake.key("mbtn_right")
+ok(not did("cycle", "pause"),
+   "with no HUD mode a bare-video right click reached the fall-through")
+fake.log.commands = {}
+fake.key("mbtn_left_dbl")
+ok(not did("cycle", "fullscreen"),
+   "with no HUD mode a bare-video double click reached the fall-through")
 fake.send("mpvtk-active", "no")
 
 -- ================================================ HUD nav + seek bar
@@ -3129,6 +3465,61 @@ eq(fake.log.props["user-data/mpvtk/active"], true,
    "a direction over the Skip button did not bring the bar up")
 fake.send("mpvtk-hud-skip", "")
 
+-- ============================================ #737: the leaked skip click
+--
+-- Reported as "right click to pause causes the UI to become unresponsive":
+-- after a couple of videos no mouse click reaches the UI at all, the
+-- keyboard still works, and quitting playback does not clear it. Only with
+-- right-click-to-pause -- "switching back to left click to pause this
+-- behavior never occurs".
+--
+-- That is exactly the shape of a forced binding nobody released.
+-- `phud_skip_bind` takes `mbtn_left` for the Skip button **only when
+-- click_pauses is off** (with it on, `mpvtk_phud_click` already owns the
+-- button), and `phud_skip_unbind` released only the ENTER half. So every
+-- skip segment left another `mpvtk_skip_click` behind, and once the button
+-- is down that handler's else-branch runs `begin-vo-dragging` for every
+-- click -- which is a UI that ignores the mouse and a window that drags.
+fake.send("mpvtk-hud", "no")
+fake.send("mpvtk-hud", "yes",
+          fake.token({ hide = 4, mode = "hover", click = false }))
+fake.send("mpvtk-hud-skip", "Skip Intro")
+fake.advance(1)
+ok(fake.log.keybinds["mpvtk_skip_click"] ~= nil,
+   "the premise: right-click mode takes mbtn_left while the button is up")
+fake.send("mpvtk-hud-skip", "")
+ok(fake.log.keybinds["mpvtk_skip_click"] == nil,
+   "the Skip button gives mbtn_left back when it hides (#737)")
+
+-- And it must survive the loop that the report describes: several videos,
+-- each with a skip segment. One release that only works the first time
+-- would still strand the button.
+for i = 1, 3 do
+    fake.send("mpvtk-hud", "no")
+    fake.send("mpvtk-hud", "yes",
+              fake.token({ hide = 4, mode = "hover", click = false }))
+    fake.send("mpvtk-hud-skip", "Skip Intro")
+    fake.advance(1)
+    fake.send("mpvtk-hud-skip", "")
+    if fake.log.keybinds["mpvtk_skip_click"] ~= nil then
+        ok(false, "mbtn_left was still bound after skip cycle " .. i)
+        break
+    end
+end
+ok(fake.log.keybinds["mpvtk_skip_click"] == nil,
+   "three skip segments in a row leave nothing bound")
+
+-- The control: with click-to-pause ON, the button is owned by
+-- mpvtk_phud_click and this binding is never taken in the first place.
+fake.send("mpvtk-hud", "no")
+fake.send("mpvtk-hud", "yes", fake.token({ hide = 4, mode = "hover" }))
+fake.send("mpvtk-hud-skip", "Skip Intro")
+fake.advance(1)
+eq(fake.log.keybinds["mpvtk_skip_click"], nil,
+   "left-click-to-pause never takes the second binding")
+fake.send("mpvtk-hud-skip", "")
+fake.send("mpvtk-hud", "no")
+
 -- Auto-repeat. mpv repeats a held key at --input-ar-rate -- 40 a second by
 -- default -- which on a stick is forty library rows a second and is not
 -- something anybody can aim. Held controls are thinned to their own rate.
@@ -3336,6 +3727,186 @@ fake.send("mpvtk-z", "no")
 fake.advance(1)
 fake.fire_timers()
 eq(fake.osd.z, 0, "mpvtk-z no did not put the z order back")
+
+-- ================================================ the configurable Select key
+
+-- #717: ENTER was hardcoded here while `ui_select_key` moved the gamepad
+-- and the remote, so a remap left the keyboard behind. It is a REPLACEMENT,
+-- not an alias [iw] -- yielding ENTER back to mpv is the whole request --
+-- so every assertion below has a negative half.
+
+fake.send("mpvtk-hud", "no")
+fake.send("mpvtk-active", "yes")
+fake.send("mpvtk-keys", fake.token({ keys = {} }))
+
+ok(fake.log.keybinds["mpvtk_nav_ENTER"] ~= nil,
+   "sanity: browse does not hold ENTER to begin with")
+
+fake.send("mpvtk-select-key", "k")
+ok(fake.log.keybinds["mpvtk_nav_k"] ~= nil,
+   "the configured key was never bound")
+ok(fake.log.keybinds["mpvtk_nav_ENTER"] == nil,
+   "ENTER was not yielded -- the setting is an alias, not a replacement")
+eq(fake.log.keykeys["mpvtk_nav_k"], "k",
+   "the binding was made under the wrong key name")
+
+-- ...and it ACTIVATES. A binding that exists and does nothing is the
+-- failure this whole item is about.
+scene({ tile("sel1", 0, 0), tile("sel2", 0, 100) })
+fake.key("mpvtk_nav_DOWN")
+fake.reset_events()
+fake.key("mpvtk_nav_k")
+ok(last_event("click") ~= nil, "the configured key did not activate focus")
+
+-- The claim table has to move with it, and the invariant it protects is
+-- the comment above `keyclaim.nav_names`: a claimed key OUTSIDE the nav
+-- set needs a binding of its own. ENTER is now outside it.
+fake.send("mpvtk-keys", fake.token({ keys = { "ENTER" } }))
+ok(fake.log.keybinds["mpvtk_key_ENTER"] ~= nil,
+   "a page claiming ENTER got no binding: nav_names still calls it a nav key")
+-- No focus ring while the claim is tested: a ring outranks a claim (see
+-- `keyclaim.take`), so leaving the one the activation test just raised
+-- would prove nothing about the binding.
+scene({})
+fake.reset_events()
+fake.key("mpvtk_key_ENTER")
+local claimed = last_event("key")
+eq(claimed and claimed.key, "ENTER", "the claimed ENTER was not delivered")
+
+-- The symmetric half, which is the one a rebuild that only ADDS would
+-- fail: the select key is inside the set, so claiming it must NOT add a
+-- second binding on top of the nav one. Two bindings for one press is
+-- two events.
+fake.send("mpvtk-keys", fake.token({ keys = { "k" } }))
+ok(fake.log.keybinds["mpvtk_key_k"] == nil,
+   "claiming the select key bound it twice")
+
+-- A claim held ACROSS the move is the case no single-direction rebuild
+-- covers: `mpvtk_key_j` is live, and then j becomes the select key.
+fake.send("mpvtk-keys", fake.token({ keys = { "j" } }))
+ok(fake.log.keybinds["mpvtk_key_j"] ~= nil, "sanity: the claim on j is live")
+fake.send("mpvtk-select-key", "j")
+ok(fake.log.keybinds["mpvtk_key_j"] == nil,
+   "the claim binding survived the move, so j now fires twice")
+ok(fake.log.keybinds["mpvtk_nav_j"] ~= nil, "j did not become the nav binding")
+ok(fake.log.keybinds["mpvtk_nav_k"] == nil, "the previous select key was left bound")
+fake.send("mpvtk-keys", fake.token({ keys = {} }))
+
+-- A FOCUS RING must not silently eat every claim.
+--
+-- `keyclaim.take` refused all claims while a ring was up, for a reason that
+-- is only about the arrows: without it DOWN moves the ring into the reader's
+-- own bottom bar and RIGHT then turns the page instead of stepping to the
+-- next button. SPACE is not an arrow, and refusing a claim on it does not
+-- fall back to anything -- under `browse_block_keys` a refused claim is
+-- SWALLOWED, so raising the ring killed pause for music with no way back
+-- from the keyboard (only a mouse press drops a ring).
+--
+-- DOWN is claimed only AFTER the ring is up, deliberately: claiming it first
+-- means the claim answers the very press meant to raise the ring, and the
+-- test then proves nothing about either half.
+fake.send("mpvtk-keys", fake.token({ keys = { "SPACE" } }))
+scene({ tile("ring1", 0, 0), tile("ring2", 0, 100) })
+fake.key("mpvtk_nav_DOWN")            -- raise the ring
+fake.reset_events()
+fake.key("mpvtk_key_SPACE")
+local held = last_event("key")
+eq(held and held.key, "SPACE",
+   "a focus ring swallowed a claim on a key it does not use")
+
+-- ...and the half the refusal exists for is unchanged: a claim on a key the
+-- ring DOES use still loses to it, or the ring can never leave the control
+-- it landed on.
+fake.send("mpvtk-keys", fake.token({ keys = { "SPACE", "DOWN" } }))
+fake.reset_events()
+fake.key("mpvtk_nav_DOWN")
+ok(last_event("key") == nil,
+   "a claim on DOWN outranked the focus ring, so the ring cannot move")
+fake.send("mpvtk-keys", fake.token({ keys = {} }))
+
+-- It survives the playback round trip, because `bind_nav_keys` runs again
+-- on every resume and would otherwise put ENTER back.
+fake.send("mpvtk-active", "no")
+eq(fake.log.keybinds["mpvtk_nav_j"], nil, "playback kept the select key")
+fake.send("mpvtk-active", "yes")
+ok(fake.log.keybinds["mpvtk_nav_j"] ~= nil, "browse resumed without the select key")
+ok(fake.log.keybinds["mpvtk_nav_ENTER"] == nil, "browse resumed holding ENTER again")
+
+-- A summoned HUD is the OTHER installer of these bindings, and the two
+-- are why the key rides its own message: the `mpvtk-hud` opts blob would
+-- have covered this case and not the browse one above it, since
+-- `mpvtk-active` carries no opts at all.
+fake.send("mpvtk-active", "no")
+fake.send("mpvtk-hud", "yes", fake.token({ hide = 4, mode = "hover", grab = true }))
+fake.key("mpvtk_wake")
+ok(fake.log.keybinds["mpvtk_nav_j"] ~= nil,
+   "a keyboard-summoned HUD bound ENTER instead of the select key")
+ok(fake.log.keybinds["mpvtk_nav_ENTER"] == nil,
+   "a keyboard-summoned HUD took ENTER back")
+
+-- The gamepad's Confirm sends the CONFIGURED key (conf.select_key, the
+-- Python half), so the renderer's own "is this Select?" test has to ask
+-- the same question. Asking `arg == 'ENTER'` sent A over a hidden HUD to
+-- mpv's own keypress path, where nothing is listening.
+fake.send("mpvtk-hud", "no")
+fake.send("mpvtk-hud", "yes", fake.token({ hide = 4, mode = "hover" }))
+fake.send("mpvtk-gamepad", fake.token({
+    { "GAMEPAD_ACTION_DOWN", "key", "j", 0 },
+}))
+fake.send("mpvtk-hud-skip", "Skip Intro")
+fake.advance(1)
+fake.reset_events()
+fake.key("mpvtk_gp_GAMEPAD_ACTION_DOWN")
+ok(last_event("hudskip") ~= nil,
+   "gamepad Confirm on the remapped key did not mean Select")
+
+-- Cleared falls back rather than unbinding, for the reason conf.select_key
+-- gives: a UI with no select key is one only the mouse can operate, and
+-- the settings screen that would fix it is inside it.
+fake.send("mpvtk-hud", "no")
+fake.send("mpvtk-active", "yes")
+fake.send("mpvtk-select-key", "")
+ok(fake.log.keybinds["mpvtk_nav_ENTER"] ~= nil,
+   "a cleared select key left nothing bound")
+ok(fake.log.keybinds["mpvtk_nav_j"] == nil, "the old select key was left bound")
+
+-- ================================================ libass \fs stretch
+--
+-- libass reads `\fs` as the face's ascender+descender box rather than as
+-- its em, and that box is font-relative -- 150 for DejaVu Sans, 172 for
+-- Segoe UI, both measured. Feeding the size straight in drew every string
+-- 13% smaller on Windows, with every box around it the same size, because
+-- the width table carried the same per-face factor and predicted the
+-- smaller text correctly. mpvtk/metrics.py sends the stretch; this is the
+-- half that applies it.
+
+--- The `\fs` in the ASS the renderer last published. The render is paced
+--- by a timer, so it has to be let run before there is anything to read.
+local function fs_in_ass()
+    fake.advance(1)
+    fake.fire_timers()
+    return tonumber((fake.osd.data or ""):match("\\fs([%d%.]+)"))
+end
+
+scene({ { id = "t", t = "text", x = 10, y = 10, w = 200, h = 30,
+          size = 20, c = "ffffff", text = "Hxg" } })
+eq(fs_in_ass(), 20, "an unmeasured face was stretched anyway")
+
+fake.send("mpvtk-metrics", fake.token(
+    { font = "Segoe UI", fs = 1.146667, widths = {}, kern = {} }))
+scene({ { id = "t", t = "text", x = 10, y = 10, w = 200, h = 30,
+          size = 20, c = "ffffff", text = "Hxg" } })
+ok(math.abs((fs_in_ass() or 0) - 22.93) < 0.01,
+   "a taller face was not stretched to draw at the reference size",
+   tostring(fs_in_ass()))
+
+-- Nothing to stretch by is the size this drew before, not a crash and not
+-- a zero: a machine with no Pillow gets no metrics message at all.
+fake.send("mpvtk-metrics", fake.token(
+    { font = "Segoe UI", widths = {}, kern = {} }))
+scene({ { id = "t", t = "text", x = 10, y = 10, w = 200, h = 30,
+          size = 20, c = "ffffff", text = "Hxg" } })
+eq(fs_in_ass(), 20, "a metrics message with no stretch changed the size")
 
 -- ========================================================== teardown
 

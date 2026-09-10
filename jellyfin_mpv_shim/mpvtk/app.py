@@ -20,8 +20,24 @@ from .layout import layout, set_metrics
 from .metrics import extend_metrics, measure_font
 
 log = logging.getLogger("mpvtk")
+#: Per-frame render timing. Its OWN logger so the in-app log viewer can
+#: exclude it by name (log_utils.RING_EXCLUDED): drawing the Logs tab emits
+#: one of these, which the tab would then see as new content and redraw for.
+render_log = logging.getLogger("mpvtk.render")
 
 _RENDERER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "renderer.lua")
+
+
+class _Unknown:
+    """"We do not know what the renderer holds" -- distinct from every value
+    a caller can push, which is why it is not None: `set_picture_pan(None)`
+    is a real request ("stop panning") and has to be sendable."""
+
+    def __repr__(self):
+        return "UNKNOWN"
+
+
+UNKNOWN = _Unknown()
 
 _SPAWN_OPTS = {
     "idle": "yes",
@@ -478,13 +494,55 @@ class MpvtkApp:
         bindings are inert without it, and a user turning the setting on has
         to restart anyway, so a gate could make nothing correct.
         """
-        from ..conf import settings
+        from ..conf import select_key, settings
         from ..gamepad import bindings
 
         self.backend.command(
             "script-message", "mpvtk-gamepad",
             json.dumps(bindings(
-                bool(getattr(settings, "gamepad_swap_confirm", False))))
+                bool(getattr(settings, "gamepad_swap_confirm", False)),
+                select_key()))
+        )
+
+    def push_select_key(self):
+        """Forward the key that activates whatever the UI has focused.
+
+        The third producer of ``conf.select_key`` -- the keyboard. The
+        gamepad's Confirm and a Jellyfin remote's Select synthesize a
+        keypress of the same name, so this has to be pushed *with*
+        :meth:`push_gamepad`, never instead of it: the pad's binding
+        table carries the key as a literal.
+
+        Its own message rather than a field on the ``mpvtk-hud`` opts
+        blob, which is where the HUD's own keyboard policy travels: that
+        blob only arrives on HUD engage, while the same bindings are
+        installed for browsing by ``mpvtk-active``, which carries no opts
+        at all. See docs/ISSUES_2026-09.md (#717).
+        """
+        from ..conf import select_key
+
+        self.backend.command(
+            "script-message", "mpvtk-select-key", select_key()
+        )
+
+    def push_browse_keys(self):
+        """Tell the renderer whether to swallow mpv's own keyboard
+        shortcuts while the library is on screen (``browse_block_keys``,
+        #730).
+
+        Its own message rather than a field on the ``mpvtk-hud`` opts blob,
+        for the reason :meth:`push_select_key` gives: that blob only arrives
+        on HUD engage, and this governs BROWSE, whose input is installed by
+        ``mpvtk-active``, which carries no opts at all.
+
+        Safe to re-push live in either direction -- the renderer binds or
+        removes one key binding and holds no derived state.
+        """
+        from ..conf import settings
+
+        self.backend.command(
+            "script-message", "mpvtk-browse-keys",
+            "yes" if settings.browse_block_keys else "no"
         )
 
     def push_scroll_config(self):
@@ -632,8 +690,10 @@ class MpvtkApp:
         t3 = time.perf_counter()
         # Per-frame timing: useful while the renderer was being built, pure
         # noise in a normal log now. Debug-level so it can still be turned
-        # on when something is actually slow.
-        log.debug(
+        # on when something is actually slow -- and on `render_log`, which
+        # the in-app viewer excludes, because drawing the Logs tab is what
+        # emits this line.
+        render_log.debug(
             "render: build %.1fms, layout %.1fms, push %.1fms (%d nodes)",
             (t1 - t0) * 1000,
             (t2 - t1) * 1000,
@@ -672,6 +732,8 @@ class MpvtkApp:
                 self.push_scale()
                 self.push_scroll_config()
                 self.push_gamepad()
+                self.push_select_key()
+                self.push_browse_keys()
                 self.push_overlay_z()
                 self.ready.set()
             return
@@ -898,12 +960,30 @@ class MpvtkApp:
         close and a tray reopen they would answer "already pushed" about a
         claim that no longer exists — and a reader would come back with
         LEFT/RIGHT walking the focus ring and SPACE toggling mpv's pause.
+
+        **`UNKNOWN`, not empty, and only that is the difference between the
+        two directions.** The renderer drops those things when it goes
+        INACTIVE. On the way back IN it drops nothing -- `mpvtk-active yes`
+        never calls `keyclaim.set({})` -- so recording "we have pushed the
+        empty set" is a claim about the renderer that is false. The next
+        genuine release then compares equal and is skipped, and the keys
+        stay force-bound with nothing driving them.
+
+        Reported: play music (which claims 9/0/m/SPACE so the key block
+        cannot swallow them), STOP it, then start a video -- SPACE and m are
+        dead for the video while `p`, which is never claimed, still works.
+        Stopping is what routes through `enter_browse` -> `set_active(True)`;
+        going straight from music to a video releases correctly, because the
+        cache still held the real value.
+
+        A sentinel rather than leaving the cache alone: after a renderer
+        restart it is stale either way, and "unknown" costs one extra push.
         """
         # Under the same lock the two pushes use, so a claim or a pan model
         # already in flight cannot store itself over the forgetting.
         with self._pan_lock:
-            self._claimed_keys = ()
-            self._picture_pan = None
+            self._claimed_keys = UNKNOWN
+            self._picture_pan = UNKNOWN
         self.backend.command(
             "script-message", "mpvtk-active", "yes" if active else "no"
         )

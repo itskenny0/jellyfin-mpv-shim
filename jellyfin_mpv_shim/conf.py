@@ -28,7 +28,16 @@ config_path = None
 #      "None" and been saved back verbatim; those become real nulls.
 #   4: the seek_* settings leave conf.json -- the keys the user CHANGED
 #      become real bindings in their input.conf (see input_conf.py).
-CONFIG_VERSION = 4
+#   5: osc_style "default" folds into "mpv" -- one "MPV UI" instead of two
+#      that only differed in who loaded the OSC.
+#   6: notify_updates becomes a tri-state so the platform can answer it, and
+#      SteamOS gets the gamepad turned on. One probe (hostinfo), two
+#      answers.
+CONFIG_VERSION = 6
+
+#: The three answers `notify_updates` takes. Also what the migration uses to
+#: recognise a value that has already been migrated.
+_NOTIFY_STATES = ("default", "enabled", "disabled")
 
 # Media segment types the server publishes, and the setting that decides what
 # each one does. Jellyfin's enum also has "Unknown", which has no meaning to
@@ -80,6 +89,25 @@ SCROLL_MODES = ("continuous", "aligned", "row")
 # unsynchronized truncate+rewrite writers can interleave into invalid JSON,
 # which load() swallows — silently resetting every setting on next launch.
 _save_lock = threading.Lock()
+
+
+def select_key():
+    """The key that activates whatever the in-window UI has focused.
+
+    **One reader for three producers.** The gamepad's Confirm button, a
+    Jellyfin remote's "ok" and the renderer's own binding all have to name
+    this same key: each of the first two synthesizes a KEYPRESS, so a
+    remap that moves one and not the others leaves that one pressing a key
+    nothing listens for. `gamepad.bindings` takes it as a parameter (that
+    module is pure), the player reads it per press, and the fallback lives
+    here rather than at each call site -- two spellings of a default is
+    how they come to differ.
+
+    Falls back when cleared: a config with no select key is an interface
+    that cannot be operated by anything but the mouse, and the settings
+    screen that would fix it is inside that interface.
+    """
+    return getattr(settings, "ui_select_key", None) or "ENTER"
 
 
 def get_default_sdir():
@@ -171,19 +199,10 @@ class Settings(SettingsBase):
     #: Debanding -- ``off``, ``light``, ``standard`` or ``strong``. See
     #: mpv_options.DEBAND_PRESETS for what each writes.
     #:
-    #: **Off by default, and off writes nothing at all**, which is what
-    #: makes "leave this off and tune deband in mpv.conf" a supported
-    #: configuration rather than a setting fighting a config file. It is
-    #: also why there is no mpv.conf pin here of the kind ``hwdec`` needs:
-    #: hwdec's off is a real value (``no``) that has to be written, so
-    #: silence was not available to it.
-    #:
-    #: Debanding is not free on live action even though it mostly no-ops
-    #: there -- it costs a GPU pass per iteration, which is felt on the
-    #: integrated and embedded hardware this app is often run on. Anime is
-    #: where flat gradients make it worth paying for, which is why the
-    #: preset labels name the content rather than the strength.
-    #: See docs/mpv-backends.md section 10.
+    #: **Off by default, and off writes nothing at all**, which is what makes
+    #: "leave this off and tune deband in mpv.conf" supported rather than a
+    #: setting fighting a config file -- and why there is no mpv.conf pin of
+    #: the kind ``hwdec`` needs. See docs/mpv-backends.md section 10.
     deband: str = "off"
     #: The HDR-to-SDR tone mapping curve, or ``auto`` to leave mpv's own
     #: choice alone. **Inert while HDR is being passed through to an HDR
@@ -250,6 +269,22 @@ class Settings(SettingsBase):
     #
     # "always" / "never" override it.
     window_controls: str = "auto"
+    #: Ask the desktop for no title bar at all (mpv's `border`), so the
+    #: browser's own top bar is the only one.
+    #:
+    #: Off by default because it is a one-way door on some desktops: with no
+    #: title bar and no window controls drawn, a window can be hard to move
+    #: or close. It pairs with `window_controls` -- "auto" starts answering
+    #: yes the moment this is on, because it asks mpv the same `border`
+    #: question this sets.
+    hide_title_bar: bool = False
+    #: Keep the browser's own window buttons on screen in fullscreen.
+    #:
+    #: Off, because a fullscreen window has no title bar anywhere and nothing
+    #: to minimize, maximize or drag -- so the buttons are furniture over the
+    #: top of a video. On for anyone who wants a way out of fullscreen that
+    #: is not a keyboard shortcut. See `window_controls_wanted`.
+    window_controls_fullscreen: bool = False
     # Persist the window size across launches. Off means window_width/height
     # are a fixed preference the app always opens at, which is what you want
     # if you deliberately pinned a size.
@@ -298,12 +333,10 @@ class Settings(SettingsBase):
     #   row         one wheel notch moves exactly one row or section, and the
     #               scrollbar steps with it. An accessibility escape hatch.
     #
-    # Replaces snapped_scrolling and force_scroll_snapping. Both old keys
-    # load as "ignored" (logged) and everyone starts on continuous --
-    # deliberately NOT migrated, because people set them to work around
-    # continuous scrolling being unavailable, so carrying them forward would
-    # pin exactly those users to the workaround with the fix one dropdown
-    # away.
+    # Replaces snapped_scrolling and force_scroll_snapping, which load as
+    # "ignored" (logged). **Deliberately NOT migrated**: those keys were set
+    # to work around continuous scrolling being unavailable, so carrying them
+    # forward would pin exactly those users to the workaround.
     scroll_mode: str = "continuous"
     # Accessibility: page the library and music tile grids instead of scrolling.
     # Each page is one screenful (no scrolling within it) with a bottom bar to
@@ -470,12 +503,44 @@ class Settings(SettingsBase):
     sync_osd_message: bool = True
     screenshot_menu: bool = True
     check_updates: bool = True
-    notify_updates: bool = True
+    #: A version the user asked not to be told about again, or None.
+    #:
+    #: Written by the notice's own "Ignore", never by hand -- it is app
+    #: state, not a preference, which is why it has no entry in
+    #: docs/configuration.md.
+    #:
+    #: **Equality, not ordering.** The next release does not match it, so
+    #: the notice comes back on its own and there is nothing to reset; an
+    #: ordering test would also have to decide what a downgrade means. The
+    #: point of the button is that somebody who does not want to hear about
+    #: *this* version has an answer short of turning the checker off.
+    update_skip_version: Optional[str] = None
+    #: Whether to raise an update notice the user did not ask for.
+    #:
+    #: **"default" is not a guess about the platform, it is what installed
+    #: this copy.** Inside a Flatpak the desktop's own updater already
+    #: announces updates and `flatpak update` is what installs them, so an
+    #: extra banner duplicates a notification the user already gets --
+    #: against the platform convention that applications do not notify about
+    #: their own updates. Everywhere else the app IS the only thing that
+    #: knows, and this client's compatibility depends on a moving server, so
+    #: "you are out of date" is information rather than nagging.
+    #:
+    #: Three states rather than a platform-dependent bool, because "on" is a
+    #: real preference that a resolved default would silently overrule.
+    #: `notify_updates_wanted` resolves it; CONFIG_VERSION 6 migrates
+    #: existing installs, which all carry an explicit `true`.
+    notify_updates: str = "default"
     lang: Optional[str] = None
     discord_presence: bool = False
     ignore_ssl_cert: bool = False
     menu_mouse: bool = True
     media_keys: bool = True
+    #: Forced on for SteamOS at CONFIG_VERSION 6: a Steam Deck is a machine
+    #: where the gamepad is the only pointing device most users have, so off
+    #: is simply the wrong answer there. A plain bool and deliberately not
+    #: the tri-state next door -- gamepad input is additive, so there is no
+    #: preference for a platform default to overrule.
     input_gamepad: bool = False
     #: Which face button confirms. mpv reports the face buttons by POSITION
     #: -- ACTION_DOWN is the bottom one whatever is printed on it -- and the
@@ -553,15 +618,21 @@ class Settings(SettingsBase):
     # segment. Applies to keyboard/remote seeks; seeks made from the
     # jellyfin OSC's seekbar never trigger it (it has its own button).
     skip_intro_on_seek: bool = False
+    # The trickplay feature as a whole: the worker that fetches the images
+    # and the thumbfast script that draws them. Every OSC style consumes it
+    # — the HUD's own bubble, both classic OSCs, and a thumbfast-aware
+    # script of the user's — so it is not an OSC question and does not
+    # live with them.
     thumbnail_enable: bool = True
-    thumbnail_osc_builtin: bool = True
     # In-player UI: "mpvtk" (the in-window playback HUD rendered by the
     # library browser — jellyfin-web styled, remote navigable; needs
-    # enable_gui, falls back to "mpv" otherwise), "mpv" (stock
-    # mpv OSC patched with trickplay previews), or "default" (whatever
-    # OSC is built into the mpv binary / the user's own scripts).
-    # "jellyfin" is a legacy alias for "mpvtk" (the lua OSC it used to
-    # name was retired once the HUD reached parity).
+    # enable_gui, falls back to "mpv" otherwise), "mpv" (mpv's own OSC,
+    # loaded by us so it can draw trickplay previews), "custom" (the
+    # user's own OSC script; ours stays out of the way) or "none".
+    # Two legacy aliases, both accepted on the way in and neither
+    # produced: "jellyfin" for "mpvtk" (the lua OSC it used to name was
+    # retired once the HUD reached parity) and "default" for "mpv"
+    # (CONFIG_VERSION 5).
     osc_style: str = "mpvtk"
     # Playback HUD looks and lifecycle (osc_style "mpvtk"). The scrim
     # is what makes the controls legible over any frame; "none" pays
@@ -574,6 +645,11 @@ class Settings(SettingsBase):
     # Seconds of no input before they hide. 0 means "as soon as the
     # pointer is not on them", and forces the hover mode.
     hud_hide_secs: float = 4.0
+    # Let the controls shrink further on a narrow window before any of
+    # them are dropped. Off is the older behaviour: they stop at 72% and
+    # buttons start disappearing instead. On, they shrink until the
+    # smallest hit target reaches the accessibility minimum.
+    hud_auto_scale: bool = True
     # Scale factor for the whole in-player UI (tiles, text, chrome).
     # null follows the display: mpv's display-hidpi-scale, which is 1.0
     # on X11 and the compositor's factor on Wayland/macOS. Set a number
@@ -628,7 +704,7 @@ class Settings(SettingsBase):
     # because it is a preference about how somebody reads comics, not
     # about one comic -- a reader who wants whole pages wants them for
     # every book, and picking it again per volume is the annoyance.
-    comic_fit: str = "width"
+    comic_fit: str = "page"
     # While a video plays with the HUD hidden, grab UP/DOWN/LEFT/RIGHT
     # (and ENTER) to summon/drive the HUD. Off by default: mpv's own
     # seek keys keep working and only hud_wake_key is taken over.
@@ -653,6 +729,18 @@ class Settings(SettingsBase):
     #: scrollbar gutter reserved on only one side of the layout) and both
     #: are fixed. docs/configuration.md and docs/artwork-pipeline.md §7.
     backdrop_full_width: bool = True
+    #: Print times of day as "8:30 PM" instead of "20:30" -- the Live TV
+    #: guide and its air times, and both "Ends at" labels
+    #: (``mpvtk_browser.timefmt``).
+    #:
+    #: Off, i.e. 24-hour, because that is what every one of those call sites
+    #: has always drawn; this exists to offer the other one, not to guess
+    #: which is wanted. Not locale-derived either -- see timefmt.
+    #:
+    #: Applies live and needs nothing to make it: a tile's air time is part
+    #: of the caption, which is part of `StripStore._tile_key`, so a flipped
+    #: value misses the cache on its own.
+    clock_12h: bool = False
     #: Left-click on the video toggles pause (#669).
     #:
     #: On -- the default, and what this client has always done -- the
@@ -668,6 +756,28 @@ class Settings(SettingsBase):
     # The key that summons the HUD for keyboard driving while it is
     # hidden (mpv key name syntax). ENTER also toggles pause on wake.
     hud_wake_key: str = "ENTER"
+    # The key that ACTIVATES whatever the in-window UI has focused -- the
+    # library's tiles and the player controls both. An mpv key name, and
+    # uppercase like hud_wake_key beside it rather than lowercase like the
+    # kb_* family, because it is bound by the renderer and not by
+    # _bind_key.
+    #
+    # Distinct from kb_menu_ok, which is the LEGACY OSD menu's OK and
+    # reaches nothing else -- the confusion behind #717.
+    #
+    # A replacement and not an alias [iw]: the renderer stops force-binding
+    # ENTER when this moves, which is the point -- the request was to get
+    # ENTER back for mpv's own use.
+    ui_select_key: str = "ENTER"
+    #: Swallow mpv's own keyboard shortcuts while the library is on screen
+    #: (#730). What it covers and how: docs/mpv-backends.md section 5.
+    #:
+    #: On by default, which is the half worth writing down here: browsing a
+    #: library is not a context where anybody means "adjust the picture",
+    #: and the change would outlive the browse session. It is a setting at
+    #: all because turning it off is the only way to reach your own
+    #: input.conf bindings there.
+    browse_block_keys: bool = True
     thumbnail_preferred_size: int = 320
     #: Load every trickplay preview frame at once instead of a window
     #: around where you are seeking.
@@ -687,6 +797,21 @@ class Settings(SettingsBase):
     tls_client_key: Optional[str] = None
     tls_server_ca: Optional[str] = None
     language_config: Optional[List[LanguageRule]] = None
+
+    def notify_updates_wanted(self):
+        """Whether an unasked-for update notice should be raised here.
+
+        Anything that is not one of the two explicit answers resolves by
+        platform, so a hand-edited or older conf.json degrades to the
+        default rather than to silence.
+        """
+        from . import hostinfo
+
+        if self.notify_updates == "enabled":
+            return True
+        if self.notify_updates == "disabled":
+            return False
+        return not hostinfo.flatpak_managed()
 
     def _migrate(self, data=None):
         """Apply one-time upgrades for configs written by older versions.
@@ -765,6 +890,61 @@ class Settings(SettingsBase):
                     "(mpv now supports Dolby Vision natively)."
                 )
                 self.transcode_dolby_vision = False
+        if self.config_version < 6:
+            # `notify_updates` becomes a tri-state, and the platform gets to
+            # answer for anyone who never expressed a preference.
+            #
+            # **Migrated by the OLD value, and one case cannot be read.** A
+            # stored `false` is unambiguous -- somebody turned it off -- and
+            # becomes `disabled`. A stored `true` is both "never touched it"
+            # and "explicitly wanted it", with nothing on disk telling them
+            # apart, so it becomes `default`: the few who deliberately
+            # enabled an already-on setting lose that, once, and get it back
+            # from one row in Settings.
+            #
+            # Read from `data` rather than from self: the field is `str`
+            # now, so a JSON `true` has already been coerced on the way in
+            # and the attribute no longer carries the answer.
+            raw = data.get("notify_updates")
+            if not isinstance(raw, str) or raw not in _NOTIFY_STATES:
+                want = "disabled" if raw is not None and not adv_bool(raw) \
+                    else "default"
+                if self.notify_updates != want:
+                    log.info("Config migration: notify_updates = %s (was %r; "
+                             "the platform now answers for \"default\").",
+                             want, raw)
+                    self.notify_updates = want
+                    changed = True
+            # The same probe, asked once and used twice: on SteamOS the
+            # gamepad is the only pointing device most users have.
+            from . import hostinfo
+
+            if not self.input_gamepad and hostinfo.is_steamos():
+                log.info("Config migration: input_gamepad = True (SteamOS).")
+                self.input_gamepad = True
+                changed = True
+        if self.config_version < 5:
+            # "MPV built-in default" and "MPV UI with thumbnails" collapse
+            # into one "MPV UI". They only ever differed in who loaded the
+            # OSC -- mpv itself, or us -- and once the shim started using
+            # mpv's OWN OSC for both (the 0.41 Preview API, see
+            # `player._load_classic_osc`) the difference stopped being
+            # visible except as a bug: under "default" nothing suppressed
+            # mpv's "Drop files or URLs to play" logo, so it sat behind the
+            # library.
+            #
+            # [iw]: "we already have a custom and no osc option for people
+            # who want that" -- `custom` leaves the user's own OSC to run
+            # and `none` turns controls off, so nothing is lost by the shim
+            # owning this one.
+            #
+            # A RENAME-shaped step: it carries a real choice across rather
+            # than overriding one.
+            if self.osc_style == "default":
+                log.info("Config migration: osc_style \"default\" -> "
+                         "\"mpv\" (one MPV UI; see CONFIG_VERSION 5).")
+                self.osc_style = "mpv"
+                changed = True
         if self.config_version < 4:
             # #16: the keys the user CHANGED become real mpv bindings, and
             # the settings are cleared so nothing binds them twice. The
@@ -786,15 +966,34 @@ class Settings(SettingsBase):
             changed = True
         return changed
 
+    #: **Stated, on both ends, and `-sig` on the way in.** This file is one a
+    #: person edits by hand (`docs/configuration.md` says so), which is where
+    #: a non-ASCII character enters -- a `sync_path` under `D:/Filme/
+    #: Übersicht`, an `mpv_ext_path` inside a profile directory with an
+    #: umlaut. Without an encoding, `open()` decodes with the *locale's*
+    #: codec, cp1252 on a Western Windows install, and the read raises
+    #: `UnicodeDecodeError` where nothing catches it: a traceback at startup,
+    #: before anything is on screen. `utf-8-sig` is identical to utf-8 except
+    #: that it tolerates the BOM Notepad adds -- left in, that BOM reaches
+    #: `json.loads`, which rejects the file, and the whole config is
+    #: discarded as "not valid JSON".
+    #:
+    #: Writing plain utf-8 is deliberate: we do not add a BOM, we only
+    #: forgive one.
+    READ_ENCODING = "utf-8-sig"
+    WRITE_ENCODING = "utf-8"
+
     def __get_file(self, path: str, mode: str = "r", create: bool = True):
         created = False
+        encoding = (self.WRITE_ENCODING if "w" in mode or "a" in mode
+                    else self.READ_ENCODING)
 
         if not os.path.exists(path):
             try:
-                _fh = open(path, mode)
+                _fh = open(path, mode, encoding=encoding)
             except IOError as e:
                 if e.errno == 2 and create:
-                    fh = open(path, "w")
+                    fh = open(path, "w", encoding=self.WRITE_ENCODING)
                     json.dump(self.dict(), fh, indent=4, sort_keys=True)
                     fh.close()
                     created = True
@@ -805,12 +1004,40 @@ class Settings(SettingsBase):
                 return None
 
         # This should work now
-        return open(path, mode), created
+        return open(path, mode, encoding=encoding), created
 
     def load(self, path: str, create: bool = True):
         global config_path  # Don't want in model.
         fh, created = self.__get_file(path, "r", create)
         config_path = path
+        # Read it all in and CLOSE it before anything below can write it
+        # back. save() os.replace()s this very path, and on Windows that
+        # fails with "Access is denied" (WinError 5) while we still hold the
+        # destination open -- so both save-backs here were lost, silently
+        # except for a logged error, and the migration re-ran every launch.
+        # POSIX renames over an open file happily, which is why this stood.
+        try:
+            raw = None if created else fh.read()
+        except (UnicodeDecodeError, OSError) as e:
+            # **A config we cannot DECODE is a corrupt config, not a crash.**
+            # This read is the first thing `main` does (`mpv_shim.py:133`)
+            # and logging is not configured until :160, so an exception here
+            # escapes before there is a `log.txt` to put it in -- and the
+            # Windows build is PyInstaller `-w`, with no console either. The
+            # user double-clicks and nothing happens, with nothing to send.
+            #
+            # Reachable only by UPGRADERS who hand-edited: we write with
+            # `json.dump`'s default `ensure_ascii=True`, so a file this app
+            # produced is pure ASCII and decodes under any codec. A file
+            # Notepad saved as ANSI or Unicode with a non-ASCII value in it
+            # (a `sync_path` under `D:/Filme/Übersicht`) does not, and before
+            # `READ_ENCODING` was introduced it was read with the locale
+            # codec and worked. Measured, both directions.
+            log.error("Could not read settings from json: %s" % e)
+            self.__dict__["_unreadable"] = True
+            return False
+        finally:
+            fh.close()
         if created:
             # A config written from the current defaults is already current;
             # stamp it so _migrate() never re-runs against a fresh install.
@@ -818,7 +1045,7 @@ class Settings(SettingsBase):
             self.save()
         if not created:
             try:
-                data = json.load(fh)
+                data = json.loads(raw)
                 safe_data = self.parse_obj(data)
 
                 # Copy and count items
@@ -854,15 +1081,33 @@ class Settings(SettingsBase):
                     self.save()
             except Exception as e:
                 log.error("Error loading settings from json: %s" % e)
-                fh.close()
+                self.__dict__["_unreadable"] = True
                 return False
 
-        fh.close()
         return True
 
     def save(self):
         if config_path is None:
             raise FileNotFoundError("Config path not set.")
+
+        # **Never write over a config we could not READ.** Returning False
+        # from `load` leaves the app running on defaults, and the very next
+        # save -- window geometry on a clean exit, `remember_window_size`
+        # defaults True -- would `os.replace` those defaults over the user's
+        # file. Measured: a 70-byte hand-edited conf.json became 5,858 bytes
+        # of defaults, with their `sync_path` gone and only a `log.error` in
+        # a log.txt that the next launch truncates.
+        #
+        # That is a worse failure than the crash this guard's sibling was
+        # added to prevent: an unlaunchable app keeps your settings, and
+        # there is no `conf.json.bak` here the way there is for `cred.json`
+        # and `catalog.db`. So a failed load makes this session read-only,
+        # and the user's file waits intact for them to fix the encoding.
+        if self.__dict__.get("_unreadable"):
+            log.error("Refusing to save: the config file could not be read, "
+                      "and writing defaults over it would discard settings "
+                      "this session never saw.")
+            return
 
         # Write-temp-then-rename under a lock: concurrent savers can't
         # interleave, and a crash mid-write leaves the old file intact
@@ -870,7 +1115,7 @@ class Settings(SettingsBase):
         with _save_lock:
             tmp = config_path + ".tmp"
             try:
-                with open(tmp, "w") as fh:
+                with open(tmp, "w", encoding=self.WRITE_ENCODING) as fh:
                     json.dump(self.dict(), fh, indent=4, sort_keys=True)
                     fh.flush()
                 os.replace(tmp, config_path)

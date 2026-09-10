@@ -85,6 +85,15 @@ Every element takes `tip="…"` — a renderer-drawn tooltip after a
 layout feedback for the next build (header offsets above virtualized
 lists, overflow decisions).
 
+**Only a drawable is in that scene, so only a drawable can be measured.**
+A bare `Row`/`Column`/`Box` emits no scene node at all, whatever `id` you
+gave it, and `node_rect` then returns `None` — which reads as "no answer
+yet" and sends the caller down its first-frame fallback *on every frame*,
+silently and forever. To measure a container, give it a background and
+`alpha=0`: it draws nothing and emits a `rect` with your id. The epub
+reader sized its page bitmap from the fallback for its whole life this
+way, which was right until anything else shared the window.
+
 Inputs: `TextBox` (editing, paste, selection, `mask=True` for
 passwords; `on_change`/`on_submit`), `Dropdown` (readonly picker,
 `on_select`), `Slider` (`on_change`, throttled while dragging;
@@ -141,7 +150,15 @@ flex-shrink on overflow: fixed/natural children squeeze proportionally
 down to their min (bitmaps/icons AND clickable Boxes — buttons — floor
 at natural; a squeezed "E…" button is garbage, so plain Text absorbs
 the shrink and re-ellipsizes); columns still overflow on purpose
-(vertical overflow is pre-scroll content, not an error). `layout.natural_size(tree)` is
+(vertical overflow is pre-scroll content, not an error).
+**The floor is by class, and the class list has been wrong once**: it is
+`isinstance`-based, so an interactive control that is not a `Box` gets
+none. An icon-trigger `Dropdown` is a `Button` in everything but its base
+class, and it sets its own `min_w` for that reason — without it the four
+playback-HUD track pickers were the only floorless children of a row that
+overflows, collapsed to zero width, and had their full-size glyphs drawn
+across each other (#721). **A new control whose content cannot degrade —
+a glyph, a bitmap — must say so; only text may absorb a shrink.** `layout.natural_size(tree)` is
 the build-time fit probe: measure a candidate (e.g. the labelled
 chrome bar) against the window and pick a layout — no hardcoded
 breakpoints.
@@ -178,6 +195,27 @@ state is mirrored to `user-data/mpvtk/active` so the player can route
 Jellyfin remote commands (MoveUp/Select/…) into these keys only while
 the UI owns them.
 
+**The activation key is configurable and the arrows are not.**
+`mpvtk-select-key <name>` (`MpvtkApp.push_select_key`, on ready and on
+every edit of `ui_select_key`) moves it, and it is a *replacement* —
+ENTER stops being force-bound, which is the point of the setting. Its
+own message rather than a field on the `mpvtk-hud` opts blob because
+that blob only arrives on HUD engage while the same bindings come up
+for browsing under `mpvtk-active`, which carries no opts. Two things
+move with it: `keyclaim.nav_names` is rebuilt, so the *old* key becomes
+claimable and the new one stops being claimed twice, and the pushed
+gamepad table has to be re-sent, because a pad's Confirm carries the
+key as a literal (`conf.select_key` is the one reader all three go
+through). #717.
+
+**A printable select key still types into a focused textbox**, and needs
+no guard for it: mpv resolves `any_unicode` *before* the exact key
+(`input/input.c`, `get_cmd_from_keys`), so the text bindings win for
+as long as they are installed and `mpvtk_nav_<key>` answers only once the
+field is blurred. That ordering is the reason `ENTER` may stay bound as
+the textbox's submit key while the select key lives elsewhere: the two
+are never live at the same time.
+
 **MENU opens the focused node's context menu** — the keyboard's
 right-click, and the only way a tile's actions (Play, Queue, Watched,
 Favorite, Download) are reachable from ten feet away. A remote's
@@ -205,6 +243,23 @@ the app decides what history it has. Windowless like `nav`/`hud`
 rather than addressed to a node: history belongs to the app, not to
 whatever the pointer happens to be over. An app that registers no
 `on_forward` ignores it.
+
+**The wheel is scoped the same way, and one layer finer.** The full UI
+holds it — every browse screen scrolls — but a summoned playback HUD
+holds it only while a notch would actually be *spent*: an open dropdown
+popup, a page that claimed `WHEEL_UP`/`WHEEL_DOWN`, or a `scroll`
+container the dialog on top allows and that has somewhere to go
+(`scroll_max > 0` — the same gate `scroll_at` applies, so the two must
+change together). **Not everything that looks interactive**: a gear or
+context menu draws all of its items, so it can never spend a notch, and a
+modal is not itself a claimant — the scroller inside it is. Over a bare
+control bar the section is disabled, so the user's own
+`WHEEL_UP`/`WHEEL_DOWN` (volume, in the usual `input.conf`) and mpv's
+`WHEEL_LEFT`/`WHEEL_RIGHT` keep working while the controls are up rather
+than dying with the bar's arrival (jellyfin-mpv-shim#711). It is decided
+on every render, so a HUD that grows a list gets the wheel by drawing
+one; a key claim syncs it itself, since a claim over an already-drawn bar
+invalidates nothing and no frame is coming.
 
 ## 3. Scene protocol (Python → Lua)
 
@@ -380,12 +435,22 @@ the fallback outvote the renderer — see `MpvtkApp.scroll_offsets`.
    slots and remove-before-add both showed as scroll flicker).
 3. Text metrics: measured per-char advances (ASCII) shared by layout
    and renderer + `\fn` for the same font. **libass scales `\fs` to the
-   font's ascender+descender height, not the em** (VSFilter compat) —
-   metrics.py folds the correction factor (em/(asc+desc), ≈0.859 for
-   DejaVu Sans) into the table; `calibrate.py` verifies pixel-wise
-   (ratios ~1.00). Without the factor, widths run ~16% wide and
-   click/selection lands on the wrong letter. **Pair kerning** is also
-   measured (`getlength(ab) - a - b`, ~220 non-zero ASCII pairs for
+   font's ascender+descender height, not the em** (VSFilter compat), and
+   that box is font-relative — 150 for DejaVu Sans at a 128px em, 172 for
+   Segoe UI, both measured. Two consequences, and only the first was
+   handled for a long time. Widths are a fraction of the nominal size, so
+   metrics.py folds the constant `_WIDTH_FACTOR` (≈0.853) into the table;
+   without it they run ~16% wide and click/selection lands on the wrong
+   letter, and `calibrate.py` verifies that pixel-wise (ratios ~1.00).
+   **And the rendered size is font-relative unless something cancels the
+   face out**: the renderer multiplies every `\fs` by `state.fs_mul`
+   (metrics.py `_fs_multiplier`, sent as the `fs` key), which is the face's
+   own box over DejaVu Sans'. Linux is the reference, so it is 1.0 there
+   and 1.147 on Windows — where the whole UI drew 13% small, with every box
+   around it the right size, because the width model carried the same
+   per-face factor and predicted the smaller text correctly. `calibrate.py`
+   cannot see that: it compares two models that shared the error.
+   **Pair kerning** is also measured (`getlength(ab) - a - b`, ~220 non-zero ASCII pairs for
    DejaVu, e.g. "Ta" = -0.14em) and applied in every width/boundary
    path — advances alone drift badly on strings like "TaTaTa".
    Caret/selection boundaries include the kern INTO the next glyph
@@ -612,7 +677,9 @@ empty scene is *not* enough, because the bindings are what swallow the
 clicks. HUD mode keeps the renderer attached during playback with only a
 lightweight summon surface bound (the wake key + mouse motion). Summoning
 rebinds the full input sections and fires `on_hud(True)`; the inactivity
-timer drops back to idle with `on_hud(False)`. `set_active` in either
+timer drops back to idle with `on_hud(False)`. "Full" is everything but
+the thumb buttons and, unless the scene has something that scrolls, the
+wheel — both stay with the player (§2). `set_active` in either
 direction also leaves HUD mode. A summoned HUD lands its focus on whatever
 the scene marks `af` (§3); `MpvtkApp.summon_hud()` wakes an idle one as if
 a nav key were pressed, with no pause toggle.
@@ -703,3 +770,415 @@ reaching parity). The migration's own write-ups (`MIGRATION.md`,
 them; the comments that cited those files were cleaned up on 2026-08-07, so
 a fresh citation of either is a dead pointer rather than a doc you have not
 found.
+
+## 12. Text: faces, metrics, bidi and colour emoji
+
+Two text paths, and only one of them has font fallback.
+
+- **ASS text** (Text/Icon nodes) goes through **libass**, which does its own
+  fontconfig fallback — CJK, Arabic and emoji all just work.
+- **Text baked into bitmaps** (tile captions in `mpvtk_browser.strips`, the
+  display mirror's title block, the epub reader) goes through **Pillow**, and
+  Pillow has **no fallback at all**: one TrueType face draws the whole string
+  and anything it lacks is tofu (□□□).
+
+`mpvtk/pilfont.py` is the whole of the second path: it splits a string into
+same-script runs, resolves a face per run, and draws them along a shared
+baseline. This section is the measured evidence behind its tables; the rules
+themselves are stated at the code. Everything below was measured on 2026-09-02
+with Pillow 12.3 / FreeType 2.14.3, on Debian and the Windows VM.
+
+### 12.1 An RTL face must carry the whole line
+
+Pillow (through Raqm) reorders bidi **within** one `draw.text` call and cannot
+across several, so a right-to-left line has to be drawn with a **single face**.
+That makes an RTL candidate list a different question from every other script's:
+the face must cover the *line*, not just the script, because there is no Latin
+run to fall back to for the full stop, the comma or the year.
+
+| face | Hebrew (of 88) | pres. forms | printable ASCII |
+|---|---|---|---|
+| `NotoSansHebrew-Regular.ttf` | 87 | 46/46 | **2/95** |
+| `DejaVuSans.ttf` | 54 | 46/46 | 95/95 |
+| `FreeSans.ttf` | 56 | 46/46 | 95/95 |
+| `LiberationSans-Regular.ttf` | **87** | 46/46 | **95/95** |
+
+**Liberation Sans is the one with no trade** — everything Noto Hebrew has (all
+but U+05EF) plus full Latin, and `hebr` in both GSUB and GPOS so the points
+still stack. That is why the Hebrew list is ordered the opposite way from every
+other list in the file: putting Noto Hebrew first drew "שלום עולם." with the
+stop as a box and every year in a title as four more.
+
+**Arabic had no such face, and the loss was knowing — until the choice stopped
+having to be global.** `NotoSansArabic` is 255/256 of the block and 751/772
+presentation forms but has no A-Z, so an Arabic line with a Latin word in it
+drew that word as boxes. DejaVu *does* have Arabic — 165/256, with `arab`
+shaping in both GSUB and GPOS — but only 249/772 presentation forms, and Arabic
+is a script of presentation forms. That was the wrong three quarters to give up
+for the occasional Latin word.
+
+**That trade was between one face and every Arabic line. It is now per line.**
+Coverage-based selection (12.6) means `font(whole=True)` can ask first for a
+face that carries *this* line and fall back to the script-only question, so:
+
+| line | face | why |
+|---|---|---|
+| `مسلسل الحلقة الأولى` | `NotoSansArabic` | nothing else in it; keeps 737/773 forms |
+| `مسلسل Netflix الأصلي` | `FreeSerif` | Noto has no A-Z, and this line needs it |
+| `مسلسل (2013)` | `FreeSerif` | Noto has the *digits* and not the brackets — measured |
+| Arabic + presentation forms + Latin | `NotoSansArabic` | no face carries both, so the script wins and the Latin degrades |
+
+`FreeSerif` is a real Arabic face rather than a Latin one with a few Arabic
+glyphs: measured 2026-09-08, it **joins** (its advance for مسلسل drops from 103
+to 70 under Raqm, which is what joining does) and has full ASCII including
+brackets, at 345/773 presentation forms. Only a line Noto cannot carry reaches
+it, so every other Arabic title is unaffected — which is the difference between
+this and reordering the list, and it is why the row above that gives up the
+Latin is still the right answer when no face can have both.
+
+**Windows never had this gap.** Measured: no Arabic face in a default Windows
+install exceeds 376/773 presentation forms (Courier New; Arial and Segoe UI are
+312) and all of them have full ASCII, so the face the shim already picks there
+carries the whole line.
+
+**Hebrew has always worked this way, by accident** — Liberation Sans covers both,
+so it satisfied the whole-line question before there was one. `whole=True` makes
+that deliberate for both scripts.
+
+**What is still lost: an RTL line mixed with CJK, Thai or Indic.** No installed
+face covers Arabic *and* CJK (unifont aside, which is not a candidate and is not
+a UI face), so the line keeps its RTL face and the other script degrades — and
+that is the right way round, per the rule above. Splitting such a line is not a
+font problem at all: it needs UAX#9 run reordering, whose paired-bracket rule
+(BD16) is the fiddliest part of the algorithm and covers one of the very cases
+this section is about, so a hand-rolled subset would be wrong exactly where it
+was needed. A test asserts this loss rather than leaving it to be rediscovered.
+
+**RTL also outranks every other script in `script_of`, wherever it appears in
+the string.** That answer becomes the whole line's face, and "first non-Latin
+wins" gave "進撃の巨人 مسلسل" to a CJK face — which draws all five Arabic
+characters as boxes, unjoined and in logical order. The trade is already
+settled by the rule above: reordered text is a *wrong* line where tofu is only
+an ugly one, so the CJK is what degrades. A line with no RTL in it is
+unaffected, and two control tests pin that.
+
+When adding or reordering an RTL candidate, check ASCII coverage and the
+OpenType script tags, not just the letters.
+
+### 12.2 Colour emoji, and why Linux needs a scaling path
+
+- **`NotoColorEmoji.ttf` loads at 109px and no other size.** It is a CBDT
+  bitmap face; `ImageFont.truetype(path, 20)` raises `OSError: invalid pixel
+  size`. Adding it to a candidate list and moving on when the load fails is a
+  fix that changes nothing.
+- **Windows `seguiemj.ttf` is COLR-outlined and loads at any size**, in colour.
+  The awkward path is Linux-only.
+- **The only route at an arbitrary size is render-at-the-strike and shrink**:
+  draw into an RGBA scratch at 109, `resize(..., LANCZOS)`, composite. **Do not
+  premultiply first** — the glyphs are already antialiased into transparent
+  black, so the naive resize has no halo to remove (checked against both a
+  white and a dark plate) and premultiplying without dividing back out darkens
+  every edge. Composite with the alpha in the *mask* and not the source, or a
+  transparent plate squares it and the run comes out thin.
+- **Colour requires `embedded_color=True` and an RGB/RGBA target**; Pillow
+  raises `ValueError: Embedded color supported only in RGB and RGBA modes`
+  otherwise. On a *monochrome* face it renders the same picture but **not the
+  same bytes**, so it is not free to pass unconditionally where byte-identity
+  is asserted.
+- **A space in a colour-emoji face is emoji-WIDE**: 135.7 of a 109px em,
+  against DejaVu's 6.4 at 20px. Any "whitespace is neutral" run-splitting rule
+  has to stop at an emoji run, or captions get four-space holes.
+- **Emoji font cmaps are the `Emoji` property, not `Emoji_Presentation`.**
+  NotoColorEmoji carries ❤ ▶ ☀; it does **not** carry U+2605 ★ or U+2713 ✓, and
+  neither does seguiemj. Routing the text-presentation symbols to an emoji face
+  trades one tofu for another — which is why the BMP half of the emoji table is
+  small ranges rather than whole blocks.
+- The Apple Color Emoji strike list (20/26/32/40/48/52/64/96/160) is a **probe
+  set, not a verified inventory** — nobody on this project has a Mac, and 26 and
+  52 in particular are unconfirmed. Being wrong either way is cheap: an unlisted
+  strike just means the face is not used.
+  `TTCollection(path).fonts[0]["sbix"].strikes` settles it on a Mac.
+
+### 12.3 Shaping does not cross a run boundary
+
+A run boundary is a separate `draw.text` call. With Raqm present, VS16 is
+consumed, and ZWJ sequences, flag pairs and keycaps all shape to one glyph of
+the same advance as one emoji — but split "👩‍💻" at the joiner and Raqm sees
+three strings instead of one, drawing two emoji where the font has a single
+glyph. ZWJ, VS15, VS16 and U+20E3 are therefore neutral in the run splitter,
+and U+20E3 rides with the digit *before* it so "1️⃣" comes out as a keycap.
+
+### 12.4 The symbol face is not a script
+
+A Latin face is not a symbol face: the one Windows lands on (Arial) has no
+U+2605, which is the whole of #713's Pillow half. **The ASS half needed no
+fix** — libass falls back through DirectWrite and drew the star already.
+
+A symbol only wins a whole string when there is nothing else in it. Segoe UI
+Symbol's Latin is not Arial's and it carries no Arabic or Hebrew at all, so one
+star choosing it would re-typeset whole paragraphs — and for an RTL line, which
+cannot be split at all, draw every word as a box.
+
+**A symbol the symbol faces lack falls to the emoji chain, and that is the
+only cross-script fallback edge in the file.** Measured 2026-09-08 on Debian:
+of the 1108 codepoints `_SYMBOL_RANGES` claims, **223 are drawn by nothing in
+the symbol chain or the Latin one behind it, and the emoji chain draws 219** —
+`Symbola` is on that list and is a symbol face in every respect except which
+bucket it sits in. The colour faces are not reachable this way and need not
+be: `_load` probes strikes only for the emoji script, so a CBDT face that opens
+at one fixed size is skipped here. #713's star still comes from the symbol
+chain's own first answer.
+
+Two edges were measured and **not** declared, which is the point of measuring:
+a `cjk` edge rescues 22 symbol codepoints and all 22 are already among the 219,
+and the 33 Latin codepoints nothing draws are the C0/C1 controls, which must not
+be rescued by anything. An entry in `_FALLBACK_SCRIPTS` that no run has needed
+pre-authorises a face for a case nobody has seen.
+
+**That last figure is a Debian figure, and 12.9 is what it looks like on
+Windows** — where the Latin face is Arial rather than DejaVu, "the Latin
+codepoints nothing draws" is 6,728 rather than 33. The rule about the controls
+survives unchanged and is now enforced in code: `NotoSansSymbols2` draws a
+*picture* for every one of them.
+
+Mixed lines cost a little vertical room: PIL's default vertical anchor is the
+*ascender* and two faces do not share one, so runs are drawn from a shared
+baseline set by the tallest ascent. A caller reserving from `script_of`'s face
+can therefore sit ~3px short — on Windows the symbol face is (22, 6) against
+Arial's (19, 5) at 20px.
+
+### 12.5 Two things that look like premature optimisation
+
+- **The flattened codepoint sets.** `script_of_char` runs per character and
+  `strips._ellipsize` re-measures a caption once per character while it trims,
+  so walking 48 emoji ranges to reject one CJK character showed up: 1.2 µs a
+  character against 0.017 µs for a set membership — 25 µs against 2 µs for one
+  Japanese caption, and milliseconds across a grid. The range tables stay as
+  ranges because that is the form a human can check against `emoji-data.txt`.
+- **Splitting at all.** A face named for a script is very often a face for
+  *only* that script: DroidSansFallback (what a Debian box without Noto CJK
+  lands on), NotoSansThai and NotoSansArabic all draw the letter A as `.notdef`,
+  so "進撃の巨人 (2013)" came out with the year as four tofu boxes.
+
+### 12.6 One CJK bucket, four languages, and no face that covers it
+
+`script_of_char` folds Han, kana and Hangul into the single script `"cjk"`,
+because there is no way to tell zh-Hans from zh-Hant from ja by codepoint —
+they share the Unified Han block, and the shim has no per-item language to ask
+the server for. One bucket is the right answer. **One face for the bucket is
+not**, and that was #736: a Simplified Chinese library drawn half in glyphs and
+half in tofu.
+
+Coverage measured 2026-09-08, per face, against the codepoints of each
+language's sample (#736's own title `莲花 电视剧 第一季` for zh-Hans):
+
+| face | host | zh-Hans | zh-Hant | ja | ko | ASCII |
+|---|---|---|---|---|---|---|
+| `NotoSansCJK-Regular.ttc` | Debian | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `DroidSansFallbackFull.ttf` | Debian | ✓ | ✓ | ✓ | ✗ | **✗** |
+| `fonts-japanese-gothic.ttf` (IPAGothic) | Debian | **✗ 4/8** | ✗ 嬛 | ✓ | ✗ | ✓ |
+| `VL-Gothic-Regular.ttf` | Debian | **✗ 4/8** | ✓ | ✓ | ✗ | ✓ |
+| `msgothic.ttc` (MS Gothic) | Windows 10 | **✗ 4/8** | ✓ | ✓ | ✗ | ✓ |
+| `YuGothM.ttc` / `YuGothR.ttc` | Windows 10 | **✗ 4/8** | ✓ | ✓ | ✗ | ✓ |
+| `msyh.ttc` (YaHei) / `msjh.ttc` (JhengHei) | Windows 10 | ✓ | ✓ | ✓ | ✗ | ✓ |
+| `simsun.ttc` | Windows 10 | ✓ | ✓ | ✓ | ✗ | ✓ |
+| `malgun.ttf` | Windows 10 | ✗ 4/8 | ✓ | ✗ 撃 | ✓ | ✓ |
+| `arial.ttf` / `segoeui.ttf` / `seguisym.ttf` | Windows 10 | ✗ | ✗ | ✗ | ✗ | ✓ |
+
+**Nothing on a stock Windows 10 covers all four.** The Chinese faces have no
+Hangul at all; the Korean face is missing most Han; the Japanese faces are
+missing a quarter of #736's own title. So no ordering of `_CANDIDATES["cjk"]`
+can be correct, and the fix cannot be a reordering — it has to be **per-run
+selection by coverage**, which is what `font(script, size, bold, text=...)`
+does. `_load` answers "the first name that opens"; that was never the same
+question as "the first name that works".
+
+**How coverage is measured, and why it is a render comparison.** Pillow exposes
+no cmap — `FreeTypeFont` has `getmask`, `getbbox`, `getlength` and `getname`,
+and nothing mapping a character to a glyph id — so `_draws` renders the
+character and compares it against what that same face renders for a codepoint
+Unicode guarantees will never be assigned. That is a real answer for **39–45 µs
+on Linux and 7.5 µs on Windows**, memoized per (face, codepoint) at ~20 ns, and
+it needs no new dependency. The verdict is **identical at 8 px and at 96 px** on
+every face tried, which is why the memo is keyed by the face's *name* and shared
+across sizes.
+
+Three results that look like the probe failing and are not:
+
+- `simsun.ttc` renders a **blank** no-glyph mark, and `NotoColorEmoji.ttf`
+  renders one **identical to its space**. Both are harmless, because the only
+  glyphs that render blank are whitespace and `_covers` skips it. Do not add an
+  assertion that the mark is non-blank or differs from a space — it is false on
+  a stock Debian box.
+- `DroidSansFallbackFull.ttf` covers three CJK languages and **has no ASCII at
+  all**, not even digits. It is a legitimate candidate anyway: a mixed title
+  splits into runs and the Latin run resolves its own face.
+- Several entries on this list cover none of it. The Latin chain is appended to
+  every script for the tofu-rather-than-crash backstop, and it correctly never
+  satisfies a CJK run.
+
+**Only the selecting script's codepoints are required.** Asking a face to cover
+the whole *string* would overturn 12.1's two measured decisions — Noto Arabic is
+kept first although it has no ASCII, and the Hebrew list is ordered backwards
+precisely for the neutrals. Requiring just the codepoints that chose the list
+leaves both exactly as they were.
+
+**What coverage still cannot decide is regional glyph form.** Han unification
+means one codepoint has different shapes in Japanese and Chinese typography, and
+`msyh.ttc` covers Japanese perfectly well — so promoting it to fix Simplified
+Chinese would give every Japanese title Chinese shapes. The Japanese entries
+therefore keep their position and the Chinese ones are *appended*: order in that
+list is now preference, and only correctness was taken away from it. On the
+Windows VM the result is zh-Hans → `msyh.ttc`, ko → `malgun.ttf`, ja and zh-Hant
+still → `msgothic.ttc`. A zh-Hant library gets Japanese shapes for the Han it
+shares, which is the one case left open and needs a language the server is never
+asked for.
+
+### 12.7 A Flatpak sees the runtime's fonts, not the user's
+
+**Pillow does not use fontconfig.** It searches a fixed list of directories,
+which is the whole reason the sandbox needs anything said about it: inside a
+Flatpak that list finds the *runtime's* `/usr/share/fonts`, and the user's fonts
+are bind-mounted somewhere Pillow has never heard of.
+
+Measured 2026-09-08 against the shipped 3.0.0 Flatpak, on a host with the full
+Noto set installed:
+
+| | files | has CJK / Thai / Indic |
+|---|---|---|
+| runtime `/usr/share/fonts` (`org.freedesktop.Platform` 25.08) | 95 | **none of them** |
+| host, at `/run/host/fonts` | 4243 | all of them |
+
+So **Chinese, Japanese, Korean, Thai and Hindi libraries drew as a screen of
+boxes**, and `NotoSansCJK-Regular.ttc` — verified in the sandbox to draw 莲 —
+was on the disk the whole time. Absolute candidates made it worse rather than
+better: `/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc` names the
+runtime's tree inside the sandbox, so the entry that looks most specific is the
+one guaranteed to miss.
+
+`_load` therefore tries each candidate's **basename** under
+`_HOST_FONT_DIRS` (`/run/host/fonts`, `/run/host/local-fonts`,
+`/run/host/user-fonts`). Basename, because it has to carry over for an absolute
+candidate as much as a bare one. It is `_resolutions`' second yield, so the walk
+is only reached once a name has failed at every size — 2656 files in 3 ms, once
+per process, and never on a host that has no such directory.
+
+Two things worth knowing before touching it:
+
+- **The index being built is not the same as a directory being walked.** On
+  Windows the first Latin candidate (`DejaVuSans.ttf`) does not exist, so the
+  lookup *is* reached and the index is built empty: three `isdir` calls. A test
+  asserting "the index is None off-Flatpak" passes on Linux for an accidental
+  reason and fails on Windows for a correct one.
+- `/run/host/os-release` is the same trick from the other direction — it is the
+  only place a Flatpak can read the *host's* identity, which is what the
+  SteamOS detection in `docs/RELEASE_SHAPE_POST_3.0.0.md` §5.3 uses.
+
+### 12.8 One bucket per family of faces, not per script
+
+`script_of_char` buckets a codepoint, and the right granularity is **however
+many buckets the available faces justify** — not one per script and not one for
+everything.
+
+Seventeen scripts had no bucket at all until 2026-09-08, so every codepoint in
+them answered `"latin"`, took the Latin face and drew as boxes: Bengali,
+Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam, Sinhala, Lao,
+Tibetan, Myanmar, Georgian, Ethiopic, Cherokee, Khmer, Mongolian. Both platforms
+ship a face for every one of them. Georgian and Armenian were in exactly the
+same position and were invisible, because DejaVu happens to cover them — which
+is what made the whole set read as a platform limit instead of a bug.
+
+**The ten Indic scripts share one `"indic"` bucket, and that is only correct
+because of 12.6's coverage check.** They share no codepoints, so unlike CJK
+there is no regional-form problem: Noto ships a file per script, Windows ships
+`Nirmala.ttf` for all ten, and `font()` picks per run by what the run's
+codepoints actually draw as. Measured: from one list, Bengali resolves
+`NotoSansBengali`, Tamil `NotoSansTamil`, Telugu `NotoSansTelugu`; on Windows all
+ten resolve `Nirmala.ttf`.
+
+**Cost is one comparison**, because every added range lives inside
+U+0980..U+18AF and a single band test sits in front of `_BAND_SCRIPTS`. The
+scripts in it got *faster*: they used to traverse the whole chain to reach
+`"latin"` (147 ns measured) instead of returning at the gate. Thai and
+Devanagari sit inside that band, keep their own buckets and are answered
+*before* it — and a codepoint the table does not claim falls through rather than
+being taken, so the two orderings cannot silently swap. A test holds both ends.
+
+**Measure the font name on a host that has it.** `mangal.ttf` was Devanagari's
+only Windows entry for years and Mangal is not on Windows 10 — it became an
+optional feature — so Hindi drew in Arial. `NotoSansTibetan` does not exist
+either; Noto ships Serif only for that script. Both were caught by
+`TestTheHostsOwnInventory`, which walks the platform's font directories and
+fails when the host owns a face the shim did not find, naming the file. That
+test is the only thing here that can catch an *incomplete* list, because
+completeness cannot be checked against the file — only against a machine.
+
+### 12.9 A character the run's own face lacks
+
+`runs()` gives each run a face and 12.6 makes that face one that covers the
+run. Neither answers the character that is in **no** bucket's chain: #740 is a
+Simplified Chinese title, "机动战士Z高达Ⅱ：恋人们", whose Roman numeral drew as a
+box on Windows once the Han around it was fixed. U+2161 is neither CJK nor a
+symbol to `script_of_char` — it is below the CJK catch-all and in none of the
+symbol tables — so it lands in a *Latin* run, and the Latin face on Windows is
+Arial.
+
+Measured on the Windows VM, 2026-09-09, through `_draws` (the same test the
+selector uses):
+
+| face | Number Forms | ⅠⅡⅢ | ① | ℃ |
+|---|---|---|---|---|
+| `arial.ttf` | 7/64 | no | no | no |
+| `seguisym.ttf` | 0/64 | no | yes | yes |
+| `msgothic` / `msyh` / `simsun` / `malgun` | 22–52/64 | **yes** | yes | yes |
+| `DejaVuSans.ttf` (Linux, Flatpak) | 55/64 | yes | — | — |
+
+**The class, not the character.** Of the 9,103 assigned codepoints below U+2E80
+that `script_of_char` calls `"latin"`, Arial draws 2,375 and DejaVu 4,669; of
+the 6,728 Arial misses, a CJK face already installed draws 906 — letterlike,
+number forms, enclosed alphanumerics, maths, box drawing and the whole of
+Hangul Jamo, which has no bucket and does not need one now.
+
+**The repair is per character, not per chain.** A `latin -> cjk` entry in
+`_FALLBACK_SCRIPTS` would have fixed the reported title, because there the
+numeral is a run of its own — and re-typeset the whole of "Rocky Ⅱ" in a CJK
+face, because there it is not. So `_peel` splits the run instead: the character
+the face cannot draw moves, and everything beside it is drawn exactly as before.
+`_orphan_face` asks, in order, the faces the **rest of this string** resolved
+(a character with no script of its own belongs with the text around it — U+2161
+in a Chinese title is East Asian wide, and the face drawing the Han beside it is
+the right width and weight), then the run's own chain, then `_ORPHAN_SCRIPTS`.
+
+Three characters are never peeled, and each one has a measurement behind it:
+
+- **Category C.** `NotoSansSymbols2` draws a picture for every C0/C1 control and
+  for U+007F, so a peel that took the first face with a glyph would turn a stray
+  U+0085 in a title into a visible one, and a zero-width space into something
+  with width. This is 12.4's rule, now enforced rather than observed.
+- **Joiners and combining marks.** Shaping does not cross a run boundary (12.3),
+  and the peel *is* a boundary. Segoe UI Symbol has no U+FE0F, so the first
+  version of this drew "☂️" as two pieces — the split `_JOINERS` exists to
+  prevent, one level down. Marks also follow a base that moves, or niqqud and
+  Devanagari stack onto the wrong glyph.
+- **Anything in an RTL line.** It is one draw call and stays one (12.1).
+
+**Cost: about 3µs on a 72µs measure** (three captions, warm memo, Debian
+2026-09-09), because `_draws` is memoized per face and codepoint and the peel
+asks it once per character.
+
+What this does **not** address: a run-level face mix inside one title. The Han
+in #740's own title resolves `msyh` for 机动战士 and `msgothic` for 高达, since
+each run takes the first candidate covering *that run* — so two Han runs of one
+title can carry Chinese and Japanese letterforms. Visible on the sample sheet,
+pre-existing, and a different decision from this one.
+
+### 12.10 Where the Unicode data actually is
+
+Debian's `unicode-data` package ships
+`/usr/share/unicode/emoji/emoji-data.txt` — the authoritative
+`Emoji_Presentation` list, which a test checks the BMP table against — plus
+`UnicodeData.txt`, `Scripts.txt` and the rest under `/usr/share/unicode/`.
+Check for it before transcribing any Unicode property by hand: validating a
+transcription against a font's cmap instead is unsound in one direction, since
+a cmap is the `Emoji` property and therefore a **superset** — it can catch an
+omission but never a wrong inclusion.

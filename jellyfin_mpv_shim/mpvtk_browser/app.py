@@ -127,6 +127,18 @@ NO_NOW_PLAYING = {"login", "locked", "connecting"}
 # is why these also poll.
 LIVE_KINDS = {"livetv", "channel", "program"}
 
+#: Route kinds a `UserDataChanged` event re-reads.
+#:
+#: Home for its Continue Watching / Next Up rows (#560); a series and a
+#: season for the per-season "N episodes remaining" badge, which is the
+#: server-computed `UnplayedItemCount` on the PARENT and so cannot be
+#: patched from here (#722).
+#:
+#: `grid`, `favorites` and `detail` are candidates and are deliberately not
+#: in yet: each needs its refresh-versus-page-in interleaving checked first,
+#: which is what `_refresh_current`'s `_refreshing` marker is for.
+USERDATA_KINDS = {"home", "series", "season"}
+
 #: How often a Live TV route re-reads itself. jellyfin-web's own staleness
 #: guard is five minutes, but it re-renders on every tab change and this
 #: screen is often left sitting on the Guide — a two-minute floor keeps "on
@@ -195,6 +207,9 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         # Latest now-playing snapshot (from on_playstate) for the audio bar,
         # plus the 1s ticker that keeps its clock moving (see _start_np_ticker).
         self._now_playing = None
+        #: Servers whose UserDataChanged events a pending debounce has
+        #: swallowed. Drained by the tick; see `_userdata_target`.
+        self._userdata_servers = set()
         self._np_thread = None
         # Pending drag target on the now-playing bar's seek slider, in
         # seconds (None when not scrubbing) — the elapsed clock reads this
@@ -226,7 +241,8 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
             get_controller=lambda: self.controller,
             invalidate=lambda: self.invalidate(),
             ctl=lambda fn: self._ctl(fn),
-            start_ticker=lambda: self._start_np_ticker())
+            start_ticker=lambda: self._start_np_ticker(),
+            is_browsing=lambda: self._browsing)
         # Cast/idle screen state (see cast.py). Present whether or not
         # headless is set — without it, this is what a DisplayContent from a
         # phone renders.
@@ -249,7 +265,7 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         self._dl_thread = None
         # Tail poller for the logs tab — see SettingsMixin._poll_logs.
         self._log_thread = None
-        # Debounce slot for UserDataChanged — see refresh_home.
+        # Debounce slot for UserDataChanged — see refresh_userdata.
         self._userdata_thread = None
         # Long job (currently only the download-folder move) — see _run_long.
         self._long_thread = None
@@ -287,6 +303,9 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         # by the navigation itself rather than derived from the async epoch;
         # see _shed_caches_on_screen_change.
         self._screen_seq = 0
+        # Unique per dispatched route load; see LOAD_ID_KEY. Only ever
+        # touched on the loop thread, which is where loads are dispatched.
+        self._load_seq = 0
         self._shed_seq = 0
         #: The Page currently on screen, so the one before it can be told
         #: it is not. See _retire_page.
@@ -431,7 +450,8 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         self._size = None         # last window size seen by build()
 
         self._nav = Navigator(self._default_route,
-                              is_headless=lambda: self.headless)
+                              is_headless=lambda: self.headless,
+                              is_locked=lambda: self._locked)
         self._load_route(self.route)
 
     # ------------------------------------------------------------ routing
@@ -451,6 +471,12 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         Navigator, so the warning is an invariant instead
         (``tests/test_source_invariants.py``).
         """
+        if self._locked:
+            # Before headless: a locked cast box must land on the gate, not
+            # on the cast screen. Every stack-emptying path backfills through
+            # here, which is what stops set_source's reset landing on Home
+            # while the PIN is still unanswered.
+            return {"kind": "locked", "title": _("Locked")}
         if self.headless:
             return {"kind": "cast"}
         return {"kind": "home", "server": self.server}
@@ -476,6 +502,9 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
     #: Kept as a class attribute: tests/test_mpvtk_headless.py reads it, and
     #: it is the published name for "what headless still allows".
     HEADLESS_ROUTES = navigator.HEADLESS_ROUTES
+
+    #: The same, for the startup PIN. tests/test_mpvtk_locked.py reads it.
+    LOCKED_ROUTES = navigator.LOCKED_ROUTES
 
     def navigate(self, route, reset=False, force=False):
         """Go to ``route``, then load and repaint it.
@@ -535,35 +564,68 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         self._start_daemon("_livetv_poll", "mpvtk-livetv", tick,
                            restartable=True)
 
+    def _refresh_current(self, kinds, server=None):
+        """Re-read the current route in place, if it is one of ``kinds``.
+
+        **The one implementation of "refresh what is on screen".** There were
+        two, and they had drifted: the Live TV one took a `_refreshing` marker
+        and the Home one did not, so only one of them was safe against a
+        scroll paging in against a list about to be replaced. Widening either
+        gate would have made a third copy -- see docs/browser-shell.md
+        section 4.
+
+        Every rule here has a reason and none of them is optional:
+
+        * a **load, not a reload** -- the epoch stays put, nothing in flight
+          is cancelled, and the loaders write in place, so a refresh nobody
+          asked for does not blink a spinner over what is being read;
+        * **deferred, never forced** while a menu or dialog is up: yanking a
+          list out from under someone mid-interaction is worse than being one
+          refresh stale, and the next event is seconds away;
+        * ``_refreshing`` is set here and cleared by ``_route_async``'s
+          ``always`` however the load ends -- `pagination` reads it, so a
+          page-in cannot append to a list this is about to replace;
+        * ``self.server is None`` is refused because ``_load_route`` would
+          not dispatch, and then nothing would ever clear the marker.
+
+        ``server`` filters by the server the event came FROM. Home is exempt:
+        it is assembled from every logged-in server, so an event from any of
+        them can change it. Everything else belongs to one server, and
+        re-fetching a Series page on server B because something happened on
+        server A is at best a wasted round trip and at worst an unrelated
+        event driving the screen into the offline fallback.
+
+        Reached from the websocket thread and from the Live TV poller, so it
+        must be safe off the loop thread and cheap when it does not apply.
+        Returns True if a load was dispatched.
+        """
+        route = self.route
+        if route.get("kind") not in kinds or not self._browsing:
+            return False
+        if self.source is None or self.server is None:
+            return False
+        if (server is not None and route.get("kind") != "home"
+                and (route.get("server") or self.server) != server):
+            return False
+        if self._menu is not None or self._dialog is not None:
+            return False
+        if route.get("_loading") or route.get("_refreshing"):
+            return False
+        route["_refreshing"] = True
+        self._load_route(route)
+        return True
+
     def refresh_live_tv(self, _client=None):
         """Re-fetch the Live TV screen, if that is what is showing.
 
         Reached from the websocket thread (a timer created or cancelled,
-        possibly by another client entirely) and from the poller above, so it
-        must be safe off the loop thread and cheap when it does not apply.
+        possibly by another client entirely) and from the poller above.
 
-        A **load, not a reload**: the epoch stays put, nothing in flight is
-        cancelled, and every Live TV loader writes in place -- a refresh nobody
-        asked for must not blink a spinner over what they are reading.
-
-        **Deferred, never forced, while the user is mid-interaction**, and it
-        marks the route ``_loading`` while it runs so a scroll cannot page in
-        against a list this is about to replace. ``_route_async`` clears it
-        however the load ends. Both halves, and why scroll survives:
-        docs/browser-shell.md section 4.
+        Not filtered by server: a timer event carries no route of its own and
+        the guide is the screen it would affect, so the old unfiltered
+        behaviour is kept deliberately rather than by omission.
         """
-        route = self.route
-        if route.get("kind") not in LIVE_KINDS or self.source is None:
-            return
-        if self.server is None:
-            return          # _load_route would not dispatch, so nothing would
-            #                 clear the marker below
-        if self._menu is not None or self._dialog is not None:
-            return
-        if route.get("_loading") or route.get("_refreshing"):
-            return
-        route["_refreshing"] = True
-        self._load_route(route)
+        self._refresh_current(LIVE_KINDS)
 
     #: How long a UserDataChanged burst settles before Home re-reads.
     #:
@@ -578,27 +640,24 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
     #: a handful still arrives together and Home is several requests.
     USERDATA_DEBOUNCE = 3.0
 
-    def refresh_home(self, _client=None, now=False):
-        """Re-read the home screen, if that is what is showing.
+    def refresh_userdata(self, server=None, now=False):
+        """Re-read the current screen when watched/favourite state changes.
 
-        Continue Watching and Next Up are the only library rows a *third party*
-        changes while you are looking at them (#560), and a stale one is not
-        cosmetic -- it offers to resume something already watched, and pressing
-        it starts it over.
+        **Every screen that shows it, not only Home.** Home's Continue
+        Watching and Next Up were the reported case (#560) and the gate was
+        written for them; a series page's per-season "N episodes remaining"
+        is the same field from the same event, and it went stale until the
+        app was restarted (#722). `UnplayedItemCount` is computed by the
+        server on the PARENT, so there is nothing to patch client-side --
+        re-reading is the only honest answer, and a client-side aggregate
+        would be a second authority on it.
 
-        A **load, not a reload**, exactly like refresh_live_tv. Reached from the
-        websocket thread, so it must be safe off the loop thread.
-
-        ``now`` skips the debounce, for the caller that is not a burst: coming
-        back from playback (see enter_browse). See docs/browser-shell.md
-        section 4.
+        ``now`` skips the debounce, for the caller that is not a burst:
+        coming back from playback (see enter_browse). ``server`` is the
+        server the event came from; see ``_refresh_current``.
         """
-        if self.route.get("kind") != "home" or not self._browsing:
-            return
         if now:
-            if self._menu is None and self._dialog is None \
-                    and not self.route.get("_loading"):
-                self._load_route(self.route)
+            self._refresh_current(USERDATA_KINDS, server)
             return
 
         def tick():
@@ -606,20 +665,42 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
             # schedules exactly one re-read: the first arrival starts the
             # wait and the rest land while the slot is taken.
             self._shutdown_evt.wait(self.USERDATA_DEBOUNCE)
-            route = self.route
-            if route.get("kind") != "home" or not self._browsing:
-                return
-            # Deferred, never forced, while the user is mid-interaction --
-            # see refresh_live_tv for the full reasoning. Skipping costs
-            # nothing here: the next event is seconds away, and returning to
-            # Home re-reads anyway.
-            if self._menu is not None or self._dialog is not None:
-                return
-            if route.get("_loading"):
-                return
-            self._load_route(route)
+            pending, self._userdata_servers = self._userdata_servers, set()
+            self._refresh_current(USERDATA_KINDS,
+                                  self._userdata_target(pending))
 
+        # Cheap pre-check so a burst that cannot apply does not take the
+        # slot for three seconds; `tick` asks again for real, because the
+        # route can change while it waits.
+        if self.route.get("kind") not in USERDATA_KINDS or not self._browsing:
+            return
+        # Every server in the burst, not just the one that happened to take
+        # the slot. The refresh is server-FILTERED since #722, so a captured
+        # first arrival could coalesce away the event for the page actually
+        # on screen and then filter itself out -- leaving it stale.
+        self._userdata_servers.add(server)
         self._start_daemon("_userdata_thread", "mpvtk-userdata", tick)
+
+    def _userdata_target(self, pending):
+        """Which server to hand `_refresh_current` for a coalesced burst.
+
+        One value, because the route on screen belongs to one server and
+        Home is exempt from the filter -- so refreshing once per server
+        would re-read Home several times for nothing.
+
+        `None` wins outright: it means an event that could not be
+        attributed, which refreshes unfiltered, and swallowing it behind a
+        filtered one would lose the very event we cannot reason about.
+        Otherwise prefer the route's own server when the burst contains it;
+        failing that any of them, which the filter then declines exactly as
+        a single event would have.
+        """
+        if not pending or None in pending:
+            return None
+        route_server = self.route.get("server") or self.server
+        if route_server in pending:
+            return route_server
+        return next(iter(pending))
 
     def _reload_route(self, route):
         """Re-run a route's loader in place: the data changed, the screen did
@@ -700,10 +781,7 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         # editor from further in.
         elif (any((r or {}).get("kind") == "playlist_edit" for r in left)
               and self.route.get("kind") in ("playlist", "grid")):
-            self.route.pop("_data", None)
-            self.route.pop("_items", None)
-            self.route.pop("_loading", None)
-            self._load_route(self.route)
+            self._refetch_underneath(self.route)
         # The page we left was DELETED out from under itself. Whatever is
         # underneath still lists it, so it draws a tile pointing at nothing
         # — which invites a second press, and the second press 404s.
@@ -715,10 +793,7 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         # every route left, like the playlist-editor case above, so a jump
         # through the history menu behaves the same as one Back press.
         elif any((r or {}).get("_deleted") for r in left):
-            self.route.pop("_data", None)
-            self.route.pop("_items", None)
-            self.route.pop("_loading", None)
-            self._load_route(self.route)
+            self._refetch_underneath(self.route)
         # Coming out of a reader: the position moved while it was open, and
         # it moved on the READER's copy of the DTO. The book page below
         # holds its own dict, fetched before any of that, so without this
@@ -726,9 +801,47 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         # under a Resume button that resumes at 61%.
         elif (any((r or {}).get("kind") in ("reader", "comic") for r in left)
               and self.route.get("kind") == "book"):
+            # Only `_data`: a book page holds a DTO, not a paged list, so
+            # there is no result set to reset.
             self.route.pop("_data", None)
             self._load_route(self.route)
+        # A page can be left before its fetch ever landed -- the always-visible
+        # search field submits, which bumps the epoch and drops the in-flight
+        # result -- and nothing else re-issues it, so the render path spins on
+        # a route with no data and no request outstanding, for the rest of the
+        # session. `_land_forward` has had this recovery; its comment argued
+        # the Back case was impossible because such a page "was never below
+        # you", which holds only when the epoch bump came from LEAVING the
+        # page.
+        #
+        # `_error` is checked here and not there, deliberately: `_route_async`
+        # does not epoch-gate its failure handler because an error is a
+        # rollback and a route you navigated away from must still be holding
+        # it when you come back. Refetching would discard exactly that;
+        # `_retry_route` is the way out of an error, and it is a button.
+        elif (self.route.get("_data") is None
+                and not self.route.get("_items")
+                and not self.route.get("_error")
+                and not self.route.get("_loading")):
+            self._refetch_underneath(self.route)
         self.invalidate()
+
+    def _refetch_underneath(self, route):
+        """Drop a route's cached result set and load it again.
+
+        The paginator goes with the items. `ensure()` only rebuilds `_pages`
+        when the page SIZE changes, so a cache left behind is served straight
+        back -- the deleted tile still drawn, from a page dict, with `_items`
+        correctly gone. Every other place that replaces a result set resets it
+        (`_retry_route`, `after_playlist_deleted`, `grid.py`); `_land_back`
+        was the one that did not, which is the same one-step-of-two the test
+        for it made: it asserted `_items` and nothing else.
+        """
+        route.pop("_data", None)
+        route.pop("_items", None)
+        route.pop("_loading", None)
+        self._pages.reset(route)
+        self._load_route(route)
 
     def go_forward(self):
         """Return to a page ``go_back`` left. Mouse-only (the thumb button),
@@ -847,7 +960,15 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
             if self._minimized or self._browsing:
                 # Idle or already browsing: bring the page forward.
                 self.enter_browse()
-                if self.controller is not None:
+                # Taking the FOREGROUND is the summon, and the window being
+                # on screen already does not make it a cheaper one: on
+                # Windows `raise_window` is a real SetForegroundWindow, so an
+                # already-browsing client stole focus from the very browser
+                # the user was casting from, once per page they opened
+                # (#728). The early return above covers the minimized half of
+                # the same setting; this covers the visible half.
+                if (self.controller is not None
+                        and settings.display_mirror_summon):
                     self._safe(lambda c: c.raise_window())
         self.run_async(work, done, ep)
 
@@ -1254,8 +1375,19 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         self._async.run(work, on_done, epoch,
                         on_error=on_error, always=always)
 
-    #: Epoch of the newest load dispatched for a route, stamped on its dict.
-    LOAD_EP_KEY = "_load_ep"
+    #: Id of the newest load dispatched for a route, stamped on its dict.
+    #:
+    #: NOT the epoch, and the old name (`_load_ep`) is what invited stamping
+    #: one. A refresh is deliberately a load rather than a *re*load --
+    #: `_refresh_current` calls `_load_route` with no `_bump_epoch()`, since
+    #: bumping would cancel everything else in flight -- so two loads of the
+    #: same route routinely share an epoch, and a guard comparing epochs
+    #: cannot tell them apart. This is unique per dispatch.
+    LOAD_ID_KEY = "_load_id"
+
+    def _next_load_id(self):
+        self._load_seq += 1
+        return self._load_seq
 
     def _route_async(self, route, work, on_done, ep):
         """run_async for a route's data, recording a failure on the route so
@@ -1267,7 +1399,20 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         # the user had navigated AWAY from. The Home button now re-navigates
         # the dict it finds in the stack (see go_home), so a stale load can
         # be holding the route that is the screen again.
-        route[self.LOAD_EP_KEY] = ep
+        load_id = self._next_load_id()
+        route[self.LOAD_ID_KEY] = load_id
+
+        def landed(data):
+            # The success half of the same guard. `run_async` gates on_done by
+            # EPOCH, and a refresh deliberately shares one (`_refresh_current`
+            # loads without bumping) -- so an older load answering after a
+            # newer one was still applied, putting stale rows back. That is
+            # the mirror of the failure case below, and gating only the
+            # failure fixed half a bug: #560's just-watched episode
+            # reappearing in Continue Watching is this half.
+            if route.get(self.LOAD_ID_KEY) != load_id:
+                return
+            on_done(data)
 
         def failed(exc):
             # Paging guards must not survive the failure or the view stops
@@ -1275,7 +1420,7 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
             # like before: the guard belongs to the request, not the screen.
             route.pop("_loading", None)
             log.info("route %r failed to load: %s", route.get("kind"), exc)
-            if route.get(self.LOAD_EP_KEY) != ep:
+            if route.get(self.LOAD_ID_KEY) != load_id:
                 # A newer load owns this route, and the screen should reflect
                 # that one's outcome. Without this, a hung server's request
                 # timing out half a minute later writes an error over a home
@@ -1300,12 +1445,12 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
                 self._offline_fallback(route)
 
         def settled():
-            # `always`, so a background refresh (refresh_live_tv) releases its
+            # `always`, so a background refresh (`_refresh_current`) releases its
             # marker however this ends — including the epoch-superseded case,
             # which runs neither callback. A marker left set would stop the
             # screen refreshing for the rest of its life.
             route.pop("_refreshing", None)
-        self.run_async(work, on_done, ep, on_error=failed, always=settled)
+        self.run_async(work, landed, ep, on_error=failed, always=settled)
 
     # Paging moved to pagination.Paginator (step 6c prep 3). These stay as
     # thin forwarders while unconverted routes still call them as methods.
@@ -1591,12 +1736,7 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         clamp. And the picture's zoom and pan are global mpv options, so
         the film plays at whatever the last comic page was set to.
         """
-        claim = getattr(self.app, "claim_keys", None)
-        if claim is not None:
-            try:
-                claim(())
-            except Exception:
-                log.debug("could not drop the key claim", exc_info=True)
+        self._drop_key_claims()
         self._set_picture_pan(None)
         # The window is being handed over, so whatever picture was in it is
         # not on screen any more. The page checks this on its way back in;
@@ -1610,6 +1750,20 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
                 self.controller.reset_picture_view()
             except Exception:
                 log.debug("could not reset the picture view", exc_info=True)
+
+    def _drop_key_claims(self):
+        """Give every claimed key back to mpv.
+
+        Its own method because `_yield` calls it TWICE, and the second call
+        is the point: see the note there.
+        """
+        claim = getattr(self.app, "claim_keys", None)
+        if claim is None:
+            return
+        try:
+            claim(())
+        except Exception:
+            log.debug("could not drop the key claim", exc_info=True)
 
     def _retire_page(self, route):
         """Tell the page we just stopped drawing that it is off screen.
@@ -1653,11 +1807,73 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         claim = getattr(self.app, "claim_keys", None)
         if claim is None:
             return
-        page = self._page_for(route)
+        # Nothing at all once the library is off screen, and this is the
+        # whole of the fix for a stale frame reinstalling a page's keys.
+        #
+        # `build()` returns early on `not self._browsing`, but a playback
+        # update arrives on a foreign thread and can flip that flag DURING
+        # `_render_route` -- and this call is unconditional, deliberately,
+        # because it is what makes leaving a page drop its claim. So a frame
+        # already in flight when the browser yielded put the reader's keys
+        # back, Lua accepted them from a renderer that is no longer active,
+        # and every later playback build returned before reaching here. SPACE
+        # stopped pausing the video for the rest of the session.
+        #
+        # Answering "no keys" keeps the call unconditional and turns the
+        # stale frame into a release instead of a reinstall. Guarding the
+        # CALL instead would have broken the release-on-leave the comment
+        # above describes.
+        page = self._page_for(route) if self._browsing else None
+        keys = tuple(getattr(page, "claimed_keys", ()) or ())
+        keys += self._shell_claimed_keys()
+        # Re-read immediately before the call, not only at the top: the two
+        # reads above are separated by page lookups and a settings read, and
+        # the flag can flip in between. `_yield` re-asserts the release after
+        # it finishes, which is what actually closes the race; this just
+        # keeps the common case from reaching it.
+        if not self._browsing:
+            keys = ()
         try:
-            claim(getattr(page, "claimed_keys", ()) or ())
+            claim(keys)
         except Exception:
             log.debug("key claim failed", exc_info=True)
+
+    #: Volume, mute -- the shell's own keys while music is playing, spelled
+    #: with mpv's names so the muscle memory carries over (#730).
+    SHELL_VOLUME_KEYS = {"9": -2.0, "0": 2.0}
+
+    def _shell_claimed_keys(self):
+        """Keys the SHELL takes, on top of whatever the page claimed.
+
+        Only while audio is playing, because that is the whole of the case:
+        `browse_block_keys` swallows mpv's own `9`/`0`/`m` along with every
+        other printable key, and music is the one thing you can be listening
+        to *while looking at the library*. Claiming them back means the
+        now-playing bar's slider tracks the change and the server hears
+        about it, which mpv's own binding did neither of.
+
+        Gated on the setting as well: someone who turned the block off asked
+        for their own keyboard back, and taking three keys out of it anyway
+        would be the same interception with a smaller footprint.
+        """
+        from ..conf import settings
+
+        # `_browsing` for the reason the caller's comment gives, and it is
+        # the same trap one step over: a playback update on a foreign thread
+        # can flip that flag mid-render, and the claim call is unconditional
+        # on purpose, so it is the ANSWER that has to go empty. Reading only
+        # `_now_playing` happens to agree today -- video clears it -- but by
+        # coincidence of two writers, not by construction.
+        if not self._browsing or self._now_playing is None:
+            return ()
+        if not settings.browse_block_keys:
+            return ()
+        # SPACE is here for a different reason from the other three, and a
+        # sharper one: the block swallows it like any printable key, and a
+        # forced binding that returns does not hand the key back to the
+        # binding underneath -- so `kb_pause` never saw it and the only
+        # transport key on the keyboard went dead with nothing replacing it.
+        return tuple(self.SHELL_VOLUME_KEYS) + ("m", "SPACE")
 
     def _set_picture_pan(self, config=None):
         """Push (or drop) the renderer's gesture model for a picture."""
@@ -1686,9 +1902,47 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         except Exception:
             log.warning("page picture gesture failed", exc_info=True)
 
+    def _shell_key(self, key):
+        """Handle a key the SHELL claimed, and say whether it did.
+
+        Only for keys the current page did not claim by name -- see
+        `_on_claimed_key`. The two claims are unioned into one list, so the
+        renderer delivers both with nothing to say whose a key was; the
+        caller resolves that, once, rather than each page defending itself.
+
+        The state is read HERE and not captured at claim time. A claim is
+        installed from a frame and the press arrives later, so between the
+        two the music can have stopped -- the standing footgun of this
+        shell, and the reason there is a test named for it.
+        """
+        if self._now_playing is None or self.controller is None:
+            return False
+        step = self.SHELL_VOLUME_KEYS.get(key)
+        try:
+            if step is not None:
+                self.controller.adjust_volume(step)
+                return True
+            if key == "m":
+                self.controller.toggle_mute()
+                return True
+            if key == "SPACE":
+                self.controller.toggle_pause()
+                return True
+        except Exception:
+            log.debug("shell volume key failed", exc_info=True)
+            return True
+        return False
+
     def _on_claimed_key(self, key):
         """A key this route claimed. Handed to the page, on the loop thread."""
         page = self._page_for(self.route)
+        # The PAGE wins for anything it claimed by name. Both readers claim
+        # SPACE to turn a page, and the shell claims it to pause -- on the
+        # screen that asked for it, the page's meaning is the right one.
+        # Only keys no page named fall through to the shell.
+        if key not in (getattr(page, "claimed_keys", ()) or ()):
+            if self._shell_key(key):
+                return
         handler = getattr(page, "on_key", None)
         if handler is None:
             return
@@ -1971,10 +2225,28 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         """Re-assert window ownership on a FRESH renderer (which starts
         active): browse takes the window back; a video in flight
         re-enters attached-but-idle HUD mode; otherwise get fully out
-        of the way (lua OSC / minimized)."""
+        of the way (lua OSC / minimized).
+
+        `hud.state` alone is not "a video is in flight". It is cleared only
+        by a `stopped` push, and a queue advance does not always make one --
+        the player suppresses the incidental stopped pushes a load produces
+        -- so after a film it holds that film's playstate for the whole of
+        the track that followed, and mpv being re-created under a playing
+        track put the renderer into HUD mode over the library, auto-hide and
+        all.
+
+        Asked here rather than fixed by clearing `hud.state` when a track
+        starts, which is what the first attempt did: a start is not atomic
+        from this side, so late audio pushes (the now-playing ticker sends
+        one a second) arrive *after* `_start(audio=False)` has yielded the
+        window, and a destructive write on that path tore the HUD down off
+        the video that had just begun -- no player controls at all. A read
+        cannot race anything.
+        """
         if self._browsing:
             self._set_renderer_active(True)
-        elif self.hud.available() and self.hud.state is not None:
+        elif (self.hud.available() and self._now_playing is None
+              and self.hud.state is not None):
             try:
                 self.hud.engage()
             except Exception:
@@ -2033,13 +2305,34 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         self._release_page_grabs()
         self._tell_controller("on_browse_leave")
         if self.hud.available():
-            # keep the renderer attached: blank scene + summon bindings
+            # keep the renderer attached: blank scene + summon bindings.
+            #
+            # `reset=True` because this is a HANDOFF: a new stream is taking
+            # the window, so whatever the HUD was showing belonged to the one
+            # that just ended. Without it a restart -- changing an audio or
+            # subtitle track on a transcode re-creates it -- left the bar
+            # marked shown for a stream that was gone, with summon unbound.
             try:
-                self.hud.engage()
+                self.hud.engage(reset=True)
             except Exception:
                 log.debug("set_hud failed", exc_info=True)
         else:
             self._set_renderer_active(False)
+        # **Again, at the end.** `_claim_page_keys` reads `_browsing` and
+        # then calls `claim()`, and a playback update on a foreign thread
+        # flips that flag between the two -- so a frame already in flight
+        # when the yield began can land its claim AFTER the release above.
+        # A claimed key gets a FORCED binding, which outranks the player's
+        # own, so a stale SPACE claim is `kb_pause` dead for the rest of the
+        # session against a video, with music long since stopped. The
+        # comment in `_claim_page_keys` records that exact symptom from
+        # before; answering "no keys" there narrows the window but cannot
+        # close it, because the read and the call are not atomic.
+        #
+        # Making the release the LAST write closes it without a lock: a
+        # racing frame either lands before this and is overwritten, or after
+        # it and finds `_browsing` already false.
+        self._drop_key_claims()
         self.invalidate()  # empty scene clears overlays off the video
 
     def _start(self, audio, title=""):
@@ -2185,7 +2478,7 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         # for this reason all along; coming back from PLAYBACK does not go
         # through it, which is why watching something in the shim itself left
         # its own Continue Watching row stale (#560).
-        self.refresh_home(now=True)
+        self.refresh_userdata(now=True)
         self._set_renderer_active(True)
         self.invalidate()
 
@@ -2448,7 +2741,15 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         # assigned here directly, which left set_offline with no production
         # caller at all — a public method only the tests reached.
         self.set_offline(isinstance(source, OfflineLibrarySource))
-        self._locked = False
+        # NOT `self._locked = False`. Connections are deliberately not
+        # deferred until unlock -- the gate is about what is on screen, not
+        # about the network -- so a server coming up while the PIN is
+        # unanswered is the ordinary case, and the periodic health check
+        # reconnects on its own schedule and arrives here with no user action
+        # at all. Clearing the flag here handed the library to whoever was in
+        # the room, and left it cleared, so `show_locked`'s idempotence guard
+        # then made every later `maybe_relock()` a no-op and the gate could
+        # not be raised again for the life of the process.
         self.source = source
         self._publish_auth_origins()
         try:
@@ -2638,6 +2939,15 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
         # what shows before the first scene lands -- so this paints over it
         # rather than replacing it. Bottom of the Stack, so every bit of
         # chrome still draws on top.
+        # **Nothing while a page is on the VO.** A comic is rendered by mpv
+        # itself, and everything below is a BITMAP -- which composites above
+        # the video output, not behind it -- so a backdrop here paints over
+        # the page instead of behind it. Neither feature that wants one knows
+        # about the reader: a theme's gradient (jf-wmc draws one) and Custom
+        # OSC's opaque box, whose whole job is hiding an idle screen that
+        # cannot be on display while the VO is showing something.
+        if self.route.get("_showing"):
+            return page
         stops = theme.window_gradient()
         if stops:
             back = Gradient(stops=stops, axis="y", w=w, h=h)
@@ -2819,8 +3129,16 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
 
     def notify_update(self, version, url):
         """Registered as playerManager.notify_update: show the update notice
-        as a browser banner (mirrors the Tk browser / CLI-OSD split)."""
-        self._update = {"version": version, "url": url}
+        as a browser banner (mirrors the Tk browser / CLI-OSD split).
+
+        ``flatpak`` decides the wording only -- the link stays either way.
+        Asked once here rather than in the banner builder, which runs on
+        every repaint while the notice is up.
+        """
+        from ..hostinfo import flatpak_managed
+
+        self._update = {"version": version, "url": url,
+                        "flatpak": flatpak_managed()}
         self.invalidate()
 
     def resend_hud_config(self):
@@ -2972,6 +3290,26 @@ class MpvtkBrowser(DialogsMixin, LiveTvDialogsMixin, AuthMixin, SettingsMixin,
     def _dismiss_update(self):
         self._update = None
         self.invalidate()
+
+    def _ignore_update(self):
+        """"Ignore": do not raise this version again, in this run or any
+        later one.
+
+        The alternative people reach for is turning the update check off
+        entirely, which is a much bigger answer to "not this one" -- and one
+        they never revisit. `has_notified` only covers the current run.
+        """
+        version = (self._update or {}).get("version")
+        self._dismiss_update()
+        if not version:
+            return
+        try:
+            from . import config as cfg
+
+            cfg.set_setting("update_skip_version", version)
+        except Exception:
+            log.warning("could not remember the skipped version",
+                        exc_info=True)
 
     def note_restart_needed(self, key):
         """Remember that ``key`` will not do anything until a restart."""

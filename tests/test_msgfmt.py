@@ -11,6 +11,16 @@ seeded from jellyfin-web, obsolete blocks) are all in there already.
 Skipped where GNU msgfmt is not installed -- there is nothing to compare to.
 """
 
+# Run as a script, this is what puts the repo root on sys.path -- without
+# it `jellyfin_mpv_shim` resolves to whatever is pip-installed. A no-op
+# under `discover`; tests/test_module_paths.py is the guard.
+if __name__ == "__main__":
+    import os
+    import sys
+
+    sys.path.insert(0, os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))))
+
 import gettext
 import io
 import os
@@ -115,6 +125,20 @@ class TestParsing(unittest.TestCase):
 
     def test_obsolete_entries_are_dropped(self):
         source = '#~ msgid "Gone"\n#~ msgstr "Parti"\n\nmsgid "Play"\nmsgstr "Jouer"\n'
+        self.assertEqual(parse(source), {"Play": "Jouer"})
+
+    def test_a_fuzzy_obsolete_entry_does_not_swallow_the_next_one(self):
+        """msgmerge puts the "#, fuzzy" of an obsolete entry above the "#~".
+
+        Nothing flushes during the "#~" run, because there is no msgstr the
+        parser can see, so that flag used to survive to the next LIVE entry
+        and drop it from the .mo in silence. Latent for as long as obsolete
+        entries were the last thing in every catalog; tools/po_recontext.py
+        writing a new entry after them is what surfaced it, and Weblate or a
+        hand edit could do the same.
+        """
+        source = ('#, fuzzy\n#~| msgid "was"\n#~ msgid "Gone"\n'
+                  '#~ msgstr "Parti"\n\nmsgid "Play"\nmsgstr "Jouer"\n')
         self.assertEqual(parse(source), {"Play": "Jouer"})
 
     def test_context_is_part_of_the_key(self):

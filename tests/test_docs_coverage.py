@@ -15,6 +15,16 @@ the app rewrites, migration bookkeeping), add it to INTERNAL below with a
 reason rather than writing a hollow entry for it.
 """
 
+# Run as a script, this is what puts the repo root on sys.path -- without
+# it `jellyfin_mpv_shim` resolves to whatever is pip-installed. A no-op
+# under `discover`; tests/test_module_paths.py is the guard.
+if __name__ == "__main__":
+    import os
+    import sys
+
+    sys.path.insert(0, os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))))
+
 import re
 import os
 import sys
@@ -32,6 +42,7 @@ README = os.path.join(REPO, "README.md")
 # Documenting these would invite people to edit values that get overwritten.
 INTERNAL = {
     "config_version",        # migration bookkeeping; editing re-runs upgrades
+    "update_skip_version",   # written by the notice's "Ignore" button
     "client_uuid",           # device identity; editing orphans server sessions
     "window_width",          # window state, rewritten on exit
     "window_height",
@@ -102,6 +113,9 @@ class DocsCoverageTest(unittest.TestCase):
             "panel", "hover", "always", "paused",
             # segment_* values
             "off", "ask",
+            # notify_updates values ("default" above, "disabled" is not a
+            # bare word in the doc)
+            "enabled",
             # motion_interpolation values
             "smooth", "blend", "hq",
             # deband values

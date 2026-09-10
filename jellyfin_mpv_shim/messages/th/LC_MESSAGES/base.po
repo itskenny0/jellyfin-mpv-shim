@@ -6,9 +6,9 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-08-30 22:19-0400\n"
-"PO-Revision-Date: 2026-08-31 08:17+0000\n"
-"Last-Translator: khao_lek <khao_lek@yahoo.com>\n"
+"POT-Creation-Date: 2026-09-07 17:35-0400\n"
+"PO-Revision-Date: 2026-09-05 13:42+0000\n"
+"Last-Translator: AlphaBeta <mangahadplae@gmail.com>\n"
 "Language-Team: Thai <https://translate.jellyfin.org/projects/jellyfin/"
 "jellyfin-mpv-shim/th/>\n"
 "Language: th\n"
@@ -539,6 +539,11 @@ msgid "Night Mode (Auto Volume Adj)"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/app.py
+#: jellyfin_mpv_shim/mpvtk_browser/auth.py
+msgid "Locked"
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/app.py
 msgid "Failed to load. Check the connection."
 msgstr ""
 
@@ -627,14 +632,8 @@ msgid ""
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/app.py
-#, fuzzy
-#| msgid ""
-#| "Could not add server.\n"
-#| "Please check your connection information."
 msgid "Still can't reach the server."
-msgstr ""
-"ไม่สามารถเพิ่มเซิร์ฟเวอร์ได้\n"
-"โปรดตรวจสอบข้อมูลการเชื่อมต่อของคุณ"
+msgstr "ยังคงไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้"
 
 #: jellyfin_mpv_shim/mpvtk_browser/auth.py
 #, python-format
@@ -737,7 +736,7 @@ msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/auth.py
 msgid "Quick Connect"
-msgstr ""
+msgstr "เชื่อมต่อด่วน"
 
 #: jellyfin_mpv_shim/mpvtk_browser/auth.py
 msgid "Enter this code in the Jellyfin app or web client:"
@@ -753,7 +752,7 @@ msgstr "การตั้งค่า SVP"
 #, fuzzy
 #| msgid "Server URL: "
 msgid "Server URL"
-msgstr "URL เซิร์ฟเวอร์: "
+msgstr "URL เซิร์ฟเวอร์:"
 
 #: jellyfin_mpv_shim/mpvtk_browser/auth.py
 #, fuzzy
@@ -782,14 +781,8 @@ msgid "Enter the server URL first."
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/auth.py
-#, fuzzy
-#| msgid ""
-#| "Could not add server.\n"
-#| "Please check your connection information."
 msgid "Contacting the server…"
-msgstr ""
-"ไม่สามารถเพิ่มเซิร์ฟเวอร์ได้\n"
-"โปรดตรวจสอบข้อมูลการเชื่อมต่อของคุณ"
+msgstr "กำลังติดต่อเซิร์ฟเวอร์…"
 
 #: jellyfin_mpv_shim/mpvtk_browser/auth.py
 msgid "Waiting for approval…"
@@ -804,18 +797,8 @@ msgid "Connecting…"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/auth.py
-#, fuzzy
-#| msgid ""
-#| "Could not add server.\n"
-#| "Please check your connection information."
 msgid "Could not connect. Please check your details."
-msgstr ""
-"ไม่สามารถเพิ่มเซิร์ฟเวอร์ได้\n"
-"โปรดตรวจสอบข้อมูลการเชื่อมต่อของคุณ"
-
-#: jellyfin_mpv_shim/mpvtk_browser/auth.py
-msgid "Locked"
-msgstr ""
+msgstr "ไม่สามารถเชื่อมต่อได้ โปรดตรวจสอบรายละเอียดของคุณ"
 
 #: jellyfin_mpv_shim/mpvtk_browser/auth.py
 #: jellyfin_mpv_shim/mpvtk_browser/pages/home.py
@@ -897,6 +880,10 @@ msgstr "ออกจากโปรแกรมและทำเครื่อ
 #: jellyfin_mpv_shim/mpvtk_browser/pages/books.py
 msgid "Favorite"
 msgstr "รายการโปรด"
+
+#: jellyfin_mpv_shim/mpvtk_browser/components/detail.py
+msgid "Web"
+msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
 msgid "Video"
@@ -1042,7 +1029,7 @@ msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
 msgid "Bit depth"
-msgstr ""
+msgstr "ความลึกสี"
 
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
 #, python-format
@@ -1093,10 +1080,8 @@ msgid "Default"
 msgstr "ค่าเริ่มต้น"
 
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
-#, fuzzy
-#| msgid " Forced"
 msgid "Forced"
-msgstr " บังคับ"
+msgstr "บังคับ"
 
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
 #: jellyfin_mpv_shim/osc_bridge.py
@@ -1145,7 +1130,7 @@ msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
 msgid "DV bl signal compatibility id"
-msgstr ""
+msgstr "รหัสความเข้ากันได้ของสัญญาณ DV Base Layer"
 
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
 #: jellyfin_mpv_shim/mpvtk_browser/hud.py
@@ -1169,10 +1154,8 @@ msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-#, fuzzy
-#| msgid " (Transcode)"
 msgid "Transcoding"
-msgstr " (Transcode)"
+msgstr "กำลังแปลงรหัส"
 
 #: jellyfin_mpv_shim/mpvtk_browser/components/media_info.py
 msgid "The container is not supported"
@@ -1296,10 +1279,8 @@ msgid "Library Browser"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-#, fuzzy
-#| msgid " (Transcode)"
 msgid "Reading"
-msgstr " (Transcode)"
+msgstr "กำลังอ่าน"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 #: jellyfin_mpv_shim/mpvtk_browser/settings/downloads.py
@@ -1448,11 +1429,7 @@ msgid "Jellyfin UI"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
-msgid "MPV UI with thumbnails"
-msgstr ""
-
-#: jellyfin_mpv_shim/mpvtk_browser/config.py
-msgid "MPV built-in default"
+msgid "MPV UI"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
@@ -1718,7 +1695,7 @@ msgstr ""
 #, fuzzy
 #| msgid " (Transcode)"
 msgid "Debanding"
-msgstr " (Transcode)"
+msgstr "ลดริ้วรอยรอยต่อสี"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "HDR Tone Mapping"
@@ -1797,8 +1774,22 @@ msgid "Window Buttons in the Top Bar"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Keep Window Buttons in Full Screen"
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Hide the Desktop Title Bar"
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Player Controls Style"
 msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+#, fuzzy
+#| msgid "Enable thumbnail previews"
+msgid "Enable Trickplay Thumbnails"
+msgstr "เปิดใช้งานการแสดงตัวอย่างภาพขนาดย่อ"
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Load All Seek Previews at Once"
@@ -1828,6 +1819,10 @@ msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Full-Width Backdrops"
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "12-Hour Clock"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
@@ -1871,11 +1866,19 @@ msgid "Fullscreen Library Browser"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Block Player Keybinds While Browsing"
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Always Bind Arrow Keys to Player Controls"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Player Controls Activation Key"
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Select Key"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
@@ -1888,6 +1891,10 @@ msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid "Hide the Player Controls After (seconds)"
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid "Shrink the Player Controls on a Narrow Window"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
@@ -1974,6 +1981,21 @@ msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
+"Stops MPV's own shortcuts -- picture adjustment, screenshots, subtitle and "
+"audio switching -- from acting while you are in the library, where there is "
+"no video for them to act on. Turn it off to use your own MPV key bindings "
+"there."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"Activates whatever is highlighted, in the library and on the player "
+"controls. An mpv key name; changing it hands Enter back to MPV. The game "
+"controller's Confirm button and a phone's Select follow it."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
 "Leave these blank unless downloads are waking your disks too often. Set both "
 "of the first two together: episodes are then fetched in one batch when a "
 "series runs low, instead of one at a time."
@@ -1987,7 +2009,8 @@ msgstr ""
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
 "Off gives MPV's own mouse behaviour instead: drag the video to move the "
-"window, and right click to pause. Double click is full screen either way."
+"window, and the right button does whatever your MPV config gives it. Double "
+"click is full screen either way."
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
@@ -2077,6 +2100,30 @@ msgid ""
 "maximize and close in the top bar instead, and lets you drag the window by "
 "it. On \"Only when the window has no title bar\", MPV is asked whether this "
 "window got one, so desktops that draw a title bar are left alone."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"Full screen has no title bar anywhere and nothing to move or maximize, so "
+"the buttons are normally hidden there. Turn this on to keep a way out of "
+"full screen that is not a keyboard shortcut."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"Asks the desktop for no title bar on the player window, so the top bar above "
+"is the only one. Pairs with the setting above: on \"Only when the window has "
+"no title bar\" the buttons appear as soon as this is on. Leave both off "
+"unless you want them, since a window with neither can be awkward to move on "
+"some desktops."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"Shows a preview frame while you drag the seek bar. Works with every player "
+"control style, including your own OSC script if it supports thumbfast. The "
+"images are fetched from the server per video, which costs disk space and "
+"memory -- tens of MB for an episode, a few hundred for a long film."
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
@@ -2186,6 +2233,13 @@ msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
 msgid ""
+"Show times of day as \"8:30 PM\" rather than \"20:30\" — the Live TV guide "
+"and its air times, and the \"Ends at\" labels on a detail page and the "
+"player controls."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
 "The controls have to stay legible over any frame. \"None\" gives the text a "
 "drop shadow instead of shading the picture behind it."
 msgstr ""
@@ -2200,6 +2254,13 @@ msgstr ""
 msgid ""
 "0 hides them as soon as the pointer is not on them, and forces \"Hide unless "
 "hovered\"."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/config.py
+msgid ""
+"Narrowing the window shrinks the controls until the smallest button reaches "
+"the accessibility minimum, instead of dropping buttons sooner. Off keeps the "
+"older, larger floor."
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/config.py
@@ -2440,10 +2501,8 @@ msgid "No collections yet."
 msgstr "ลบเซิร์ฟเวอร์"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid "Username: "
 msgid "New collection name…"
-msgstr "ชื่อผู้ใช้: "
+msgstr "ชื่อคอลเลกชันใหม่…"
 
 # seeded from jellyfin-web: ButtonBack
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
@@ -2476,14 +2535,8 @@ msgid "OK"
 msgstr "ตกลง"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid ""
-#| "Could not add server.\n"
-#| "Please check your connection information."
 msgid "Could not check what needs downloading."
-msgstr ""
-"ไม่สามารถเพิ่มเซิร์ฟเวอร์ได้\n"
-"โปรดตรวจสอบข้อมูลการเชื่อมต่อของคุณ"
+msgstr "ไม่สามารถตรวจสอบรายการที่ต้องดาวน์โหลดได้"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
 #, fuzzy
@@ -2766,34 +2819,16 @@ msgid "Refresh"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid ""
-#| "Could not add server.\n"
-#| "Please check your connection information."
 msgid "Could not join the SyncPlay group."
-msgstr ""
-"ไม่สามารถเพิ่มเซิร์ฟเวอร์ได้\n"
-"โปรดตรวจสอบข้อมูลการเชื่อมต่อของคุณ"
+msgstr "ไม่สามารถเข้าร่วมกลุ่ม SyncPlay ได้"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid ""
-#| "Could not add server.\n"
-#| "Please check your connection information."
 msgid "Could not create the SyncPlay group."
-msgstr ""
-"ไม่สามารถเพิ่มเซิร์ฟเวอร์ได้\n"
-"โปรดตรวจสอบข้อมูลการเชื่อมต่อของคุณ"
+msgstr "ไม่สามารถสร้างกลุ่ม SyncPlay ได้"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
-#, fuzzy
-#| msgid ""
-#| "Could not add server.\n"
-#| "Please check your connection information."
 msgid "Could not leave the SyncPlay group."
-msgstr ""
-"ไม่สามารถเพิ่มเซิร์ฟเวอร์ได้\n"
-"โปรดตรวจสอบข้อมูลการเชื่อมต่อของคุณ"
+msgstr "ไม่สามารถออกจากกลุ่ม SyncPlay ได้"
 
 #: jellyfin_mpv_shim/mpvtk_browser/dialogs.py
 #, fuzzy
@@ -3313,17 +3348,13 @@ msgid "Series Options"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/livetv_dialogs.py
-#, fuzzy
-#| msgid " (Transcode)"
 msgid "Recording"
-msgstr " (Transcode)"
+msgstr "การบันทึก"
 
 #: jellyfin_mpv_shim/mpvtk_browser/livetv_dialogs.py
-#, fuzzy
-#| msgid " (Transcode)"
 msgctxt "series recording rule setting"
 msgid "Record"
-msgstr " (Transcode)"
+msgstr "บันทึก"
 
 #: jellyfin_mpv_shim/mpvtk_browser/livetv_dialogs.py
 msgid "New episodes only"
@@ -3523,14 +3554,8 @@ msgid "Timed out loading this item"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/load_feedback.py
-#, fuzzy
-#| msgid ""
-#| "Could not add server.\n"
-#| "Please check your connection information."
 msgid "Could not play this item"
-msgstr ""
-"ไม่สามารถเพิ่มเซิร์ฟเวอร์ได้\n"
-"โปรดตรวจสอบข้อมูลการเชื่อมต่อของคุณ"
+msgstr "ไม่สามารถเล่นรายการนี้ได้"
 
 #: jellyfin_mpv_shim/mpvtk_browser/load_feedback.py
 #, fuzzy
@@ -3600,14 +3625,8 @@ msgid "Volume"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/base.py
-#, fuzzy
-#| msgid ""
-#| "Could not add server.\n"
-#| "Please check your connection information."
 msgid "Could not open that link."
-msgstr ""
-"ไม่สามารถเพิ่มเซิร์ฟเวอร์ได้\n"
-"โปรดตรวจสอบข้อมูลการเชื่อมต่อของคุณ"
+msgstr "ไม่สามารถเปิดลิงก์นั้นได้"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/books.py
 #, python-format
@@ -3715,6 +3734,7 @@ msgid "More Like This"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/detail.py
+#: jellyfin_mpv_shim/mpvtk_browser/tiles.py
 msgid "Go to Series"
 msgstr ""
 
@@ -3808,10 +3828,8 @@ msgid "Networks"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/grid.py
-#, fuzzy
-#| msgid "Remove Server"
 msgid "Collections"
-msgstr "ลบเซิร์ฟเวอร์"
+msgstr "คอลเลกชัน"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/grid.py
 #, python-format
@@ -3978,10 +3996,8 @@ msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/livetv.py
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
-#, fuzzy
-#| msgid "Quit and Mark Unwatched"
 msgid "Watch"
-msgstr "ออกจากโปรแกรมและทำเครื่องหมายว่าไม่ได้ดู"
+msgstr "รับชม"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/livetv.py
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
@@ -4216,14 +4232,8 @@ msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
 #: jellyfin_mpv_shim/mpvtk_browser/settings/logs.py
-#, fuzzy
-#| msgid ""
-#| "Could not add server.\n"
-#| "Please check your connection information."
 msgid "Could not copy"
-msgstr ""
-"ไม่สามารถเพิ่มเซิร์ฟเวอร์ได้\n"
-"โปรดตรวจสอบข้อมูลการเชื่อมต่อของคุณ"
+msgstr "ไม่สามารถคัดลอกได้"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
 #: jellyfin_mpv_shim/mpvtk_browser/settings/logs.py
@@ -4236,14 +4246,8 @@ msgid "Contents"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
-#, fuzzy
-#| msgid ""
-#| "Could not add server.\n"
-#| "Please check your connection information."
 msgid "Getting the book…"
-msgstr ""
-"ไม่สามารถเพิ่มเซิร์ฟเวอร์ได้\n"
-"โปรดตรวจสอบข้อมูลการเชื่อมต่อของคุณ"
+msgstr "กำลังโหลดหนังสือ…"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pages/reader.py
 msgid "This book could not be drawn."
@@ -4271,7 +4275,7 @@ msgstr ""
 #, fuzzy, python-format
 #| msgid "Server:"
 msgid "Results for \"%s\""
-msgstr "เซิร์ฟเวอร์:"
+msgstr "ผลการค้นหาสำหรับ \"%s\""
 
 # seeded from jellyfin-web: Shows
 #: jellyfin_mpv_shim/mpvtk_browser/pages/search.py
@@ -4310,24 +4314,12 @@ msgid "Seasons"
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/pagination.py
-#, fuzzy
-#| msgid ""
-#| "Could not add server.\n"
-#| "Please check your connection information."
 msgid "Could not load more items."
-msgstr ""
-"ไม่สามารถเพิ่มเซิร์ฟเวอร์ได้\n"
-"โปรดตรวจสอบข้อมูลการเชื่อมต่อของคุณ"
+msgstr "ไม่สามารถโหลดรายการเพิ่มเติมได้"
 
 #: jellyfin_mpv_shim/mpvtk_browser/pagination.py
-#, fuzzy
-#| msgid ""
-#| "Could not add server.\n"
-#| "Please check your connection information."
 msgid "Could not load this page."
-msgstr ""
-"ไม่สามารถเพิ่มเซิร์ฟเวอร์ได้\n"
-"โปรดตรวจสอบข้อมูลการเชื่อมต่อของคุณ"
+msgstr "ไม่สามารถโหลดหน้านี้ได้"
 
 #: jellyfin_mpv_shim/mpvtk_browser/repository.py
 msgid "On Now"
@@ -4335,9 +4327,9 @@ msgstr ""
 
 # seeded from jellyfin-web: TabLatest
 #: jellyfin_mpv_shim/mpvtk_browser/repository.py
-#, fuzzy, python-brace-format
+#, python-brace-format
 msgid "Recently Added in {0}"
-msgstr "เพิ่มล่าสุด"
+msgstr "เพิ่มล่าสุดใน {0}"
 
 #: jellyfin_mpv_shim/mpvtk_browser/repository.py
 msgid "Upcoming Episodes"
@@ -4434,9 +4426,8 @@ msgstr "ออกจากโปรแกรมและทำเครื่อ
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/downloads.py
 #, fuzzy, python-format
-#| msgid "Remove Server"
 msgid "Delete the watched downloads in %s?"
-msgstr "ลบเซิร์ฟเวอร์"
+msgstr "ลบรายการดาวน์โหลดที่รับชมแล้วใน %s หรือไม่?"
 
 # seeded from jellyfin-web: ShowAdvancedSettings
 #: jellyfin_mpv_shim/mpvtk_browser/settings/general.py
@@ -4536,14 +4527,8 @@ msgid "Nothing downloaded to browse offline."
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/general.py
-#, fuzzy
-#| msgid ""
-#| "Could not add server.\n"
-#| "Please check your connection information."
 msgid "Could not reach a server."
-msgstr ""
-"ไม่สามารถเพิ่มเซิร์ฟเวอร์ได้\n"
-"โปรดตรวจสอบข้อมูลการเชื่อมต่อของคุณ"
+msgstr "ไม่สามารถติดต่อเซิร์ฟเวอร์ได้"
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/home.py
 #: jellyfin_mpv_shim/mpvtk_browser/settings/__init__.py
@@ -4599,42 +4584,24 @@ msgid ""
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/home.py
-#, fuzzy
-#| msgid ""
-#| "Could not add server.\n"
-#| "Please check your connection information."
 msgid "Could not load the home screen settings."
-msgstr ""
-"ไม่สามารถเพิ่มเซิร์ฟเวอร์ได้\n"
-"โปรดตรวจสอบข้อมูลการเชื่อมต่อของคุณ"
+msgstr "ไม่สามารถโหลดการตั้งค่าหน้าหลักได้"
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/home.py
 msgid "Home screen settings saved."
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/home.py
-#, fuzzy
-#| msgid ""
-#| "Could not add server.\n"
-#| "Please check your connection information."
 msgid "Could not save the home screen settings."
-msgstr ""
-"ไม่สามารถเพิ่มเซิร์ฟเวอร์ได้\n"
-"โปรดตรวจสอบข้อมูลการเชื่อมต่อของคุณ"
+msgstr "ไม่สามารถบันทึกการตั้งค่าหน้าหลักได้"
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/home.py
 msgid "Home screen layout saved."
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/home.py
-#, fuzzy
-#| msgid ""
-#| "Could not add server.\n"
-#| "Please check your connection information."
 msgid "Could not save the home screen layout."
-msgstr ""
-"ไม่สามารถเพิ่มเซิร์ฟเวอร์ได้\n"
-"โปรดตรวจสอบข้อมูลการเชื่อมต่อของคุณ"
+msgstr "ไม่สามารถบันทึกเค้าโครงหน้าหลักได้"
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/__init__.py
 msgid "General"
@@ -4646,10 +4613,8 @@ msgid "Browse"
 msgstr "เรียกดู"
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/__init__.py
-#, fuzzy
-#| msgid "Server URL: "
 msgid "Servers & Users"
-msgstr "URL เซิร์ฟเวอร์: "
+msgstr "เซิร์ฟเวอร์ & ผู้ใช้:"
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/__init__.py
 #: jellyfin_mpv_shim/mpvtk_browser/settings/logs.py
@@ -4680,10 +4645,8 @@ msgid "Copied %d log lines."
 msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/servers.py
-#, fuzzy
-#| msgid "Username: "
 msgid "New user name…"
-msgstr "ชื่อผู้ใช้: "
+msgstr "ชื่อผู้ใช้ใหม่…"
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/servers.py
 #, fuzzy
@@ -4711,9 +4674,8 @@ msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/servers.py
 #, fuzzy, python-format
-#| msgid "Server:"
 msgid "Servers for %s"
-msgstr "เซิร์ฟเวอร์:"
+msgstr "เซิร์ฟเวอร์สำหรับ %s"
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/servers.py
 #, fuzzy
@@ -4760,9 +4722,8 @@ msgstr ""
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/servers.py
 #, fuzzy, python-format
-#| msgid "Remove Server"
 msgid "Remove %s and its saved login?"
-msgstr "ลบเซิร์ฟเวอร์"
+msgstr "ลบ %s และข้อมูลการเข้าสู่ระบบที่บันทึกไว้หรือไม่?"
 
 #: jellyfin_mpv_shim/mpvtk_browser/settings/servers.py
 msgid "Remove Server"
@@ -4843,18 +4804,32 @@ msgstr "ลบเซิร์ฟเวอร์"
 
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
 #, fuzzy, python-format
-#| msgid "Remove Server"
 msgid "Remove %s from this playlist?"
-msgstr "ลบเซิร์ฟเวอร์"
+msgstr "ลบ %s ออกจากเพลย์ลิสต์นี้หรือไม่?"
 
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
 #, fuzzy, python-format
-#| msgid "Remove Server"
 msgid "Remove %s from this collection?"
-msgstr "ลบเซิร์ฟเวอร์"
+msgstr "ลบ %s ออกจากคอลเลกชันนี้หรือไม่?"
 
 #: jellyfin_mpv_shim/mpvtk_browser/tiles.py
 msgid "There is nothing here to queue."
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/timefmt.py
+#, python-brace-format
+msgctxt "12-hour clock"
+msgid "{time} {period}"
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/timefmt.py
+msgctxt "12-hour clock"
+msgid "AM"
+msgstr ""
+
+#: jellyfin_mpv_shim/mpvtk_browser/timefmt.py
+msgctxt "12-hour clock"
+msgid "PM"
 msgstr ""
 
 # seeded from jellyfin-web: Search
@@ -4959,10 +4934,8 @@ msgid "Playback Data"
 msgstr ""
 
 #: jellyfin_mpv_shim/osc_bridge.py
-#, fuzzy
-#| msgid " (Transcode)"
 msgid "Transcode"
-msgstr " (Transcode)"
+msgstr "การแปลงรหัส"
 
 #: jellyfin_mpv_shim/osc_bridge.py jellyfin_mpv_shim/video_profile.py
 msgid "Use the default"
@@ -5009,7 +4982,7 @@ msgstr "SVP ไม่ทำงาน"
 
 #: jellyfin_mpv_shim/svp_integration.py
 msgid "Disable"
-msgstr "ปิดการใช้งาน"
+msgstr "ปิดใช้งาน"
 
 #: jellyfin_mpv_shim/svp_integration.py
 msgid "SVP is Disabled"
@@ -5020,13 +4993,32 @@ msgid "Enable SVP"
 msgstr "เปิดใช้งาน SVP"
 
 #: jellyfin_mpv_shim/sync/manager.py
+msgid "The downloads are already in that folder."
+msgstr ""
+
+#: jellyfin_mpv_shim/sync/manager.py
 msgid ""
 "Can't change the download folder while a download is in progress. Wait for "
 "it to finish, then try again."
 msgstr ""
 
 #: jellyfin_mpv_shim/sync/manager.py
+msgid ""
+"That folder is inside the current download folder. Choose one outside it."
+msgstr ""
+
+#: jellyfin_mpv_shim/sync/manager.py
+msgid "Can't read that folder. Check the path and its permissions."
+msgstr ""
+
+#: jellyfin_mpv_shim/sync/manager.py
 msgid "That folder already contains downloads. Choose an empty folder."
+msgstr ""
+
+#: jellyfin_mpv_shim/sync/manager.py
+msgid ""
+"That folder isn't empty. Choose an empty folder — the download folder is "
+"managed by this app and anything else in it can be moved or removed."
 msgstr ""
 
 #: jellyfin_mpv_shim/sync/manager.py
@@ -5035,6 +5027,12 @@ msgstr ""
 
 #: jellyfin_mpv_shim/sync/manager.py
 msgid "A download is still finishing. Wait for it to stop, then try again."
+msgstr ""
+
+#: jellyfin_mpv_shim/sync/manager.py
+msgid ""
+"There isn't enough space on that drive to move the downloads. Free some "
+"space and try again — nothing was moved."
 msgstr ""
 
 #: jellyfin_mpv_shim/sync/manager.py
@@ -5237,6 +5235,32 @@ msgstr "โปรไฟล์การเล่นวิดีโอ"
 #: jellyfin_mpv_shim/video_profile.py
 msgid "Select Shader Profile"
 msgstr "เลือกโปรไฟล์ Shader"
+
+msgctxt "setting value"
+msgid "Default"
+msgstr "ค่าเริ่มต้น"
+
+msgctxt "media stream flag"
+msgid "Default"
+msgstr "ค่าเริ่มต้น"
+
+msgctxt "subtitle position"
+msgid "Top"
+msgstr "ด้านบน"
+
+#, fuzzy
+msgctxt "list position"
+msgid "Top"
+msgstr "ด้านบน"
+
+msgctxt "subtitle position"
+msgid "Bottom"
+msgstr "ด้านล่าง"
+
+#, fuzzy
+msgctxt "list position"
+msgid "Bottom"
+msgstr "ด้านล่าง"
 
 #, fuzzy
 #~| msgid ""
