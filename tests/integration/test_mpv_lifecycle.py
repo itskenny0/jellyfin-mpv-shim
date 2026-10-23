@@ -7,8 +7,7 @@ Backed by :class:`FakeMPV`, so these import player.py and run once per backend
 * ``_teardown_player`` — stops the previous trickplay worker *without joining*
   (it takes the player ``_lock`` in ``script_message``, so joining under the
   lock ``_teardown_player`` holds would deadlock).
-* ``_ensure_mpv`` — the single re-open seam on the play path; clears
-  ``_idle_quit`` and re-inits.
+* ``_ensure_mpv`` — the play path's re-open seam; re-inits.
 * ``idle_quit`` — hard-gated opt-in quit; must never fire while anything still
   needs the window.
 * the ``handle_shutdown`` guard — an intentional idle-quit must stay silent.
@@ -79,7 +78,7 @@ class TeardownLeakTest(unittest.TestCase):
     worker without stopping the old one — a thread leaked every cycle."""
 
     def test_teardown_stops_old_trickplay_without_joining(self):
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         old = FakeTrickPlay()
         pm.trickplay = old
         pm._teardown_player()
@@ -89,7 +88,7 @@ class TeardownLeakTest(unittest.TestCase):
         self.assertIsNone(pm.trickplay, "trickplay reference not cleared")
 
     def test_teardown_before_first_init_is_noop(self):
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         pm.trickplay = None
         pm._teardown_player()  # must not raise
         self.assertIsNone(pm.trickplay)
@@ -98,7 +97,7 @@ class TeardownLeakTest(unittest.TestCase):
         # Re-open path: mpv not alive -> _ensure_mpv -> _init_mpv ->
         # _teardown_player. The OLD trickplay must be stopped (join=False) and
         # not left running; no lingering worker across the cycle.
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         old = FakeTrickPlay()
         pm.trickplay = old
         pm._mpv_alive = False
@@ -109,7 +108,6 @@ class TeardownLeakTest(unittest.TestCase):
                          "re-open leaked the previous trickplay worker")
         self.assertIsNot(pm.trickplay, old, "trickplay not replaced on re-open")
         self.assertTrue(pm._mpv_alive, "re-open left mpv marked dead")
-        self.assertFalse(pm._idle_quit, "re-open did not clear _idle_quit")
 
     def test_trickplay_is_daemon(self):
         from jellyfin_mpv_shim.trickplay import TrickPlay
@@ -131,7 +129,7 @@ class StaleQueueDrainTest(unittest.TestCase):
     the defect and fix are pure queue handling."""
 
     def test_teardown_drains_stale_queued_tasks(self):
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         ran = []
         pm.put_task(pm._handle_mpv_shutdown)          # the stale teardown task
         pm.put_task(lambda: ran.append("stray"))      # a stray finished_callback
@@ -149,7 +147,7 @@ class StaleQueueDrainTest(unittest.TestCase):
         # outgoing instance would), then _ensure_mpv -> _init_mpv ->
         # _teardown_player must drain it. The new session's _video must survive
         # and the new player's eof must still queue finished_callback.
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         pm.put_task(pm._handle_mpv_shutdown)          # queued by the outgoing mpv
 
         pm._mpv_alive = False
@@ -175,9 +173,9 @@ class _IdleMixin:
         """A player that is fully idle (mpv alive, no video / menu / syncplay /
         webview) — the precondition idle_quit() requires. Sub-tests then flip a
         single gate on to prove it becomes a no-op."""
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         pm._mpv_alive = True
-        # _idle_quit / _terminate_thread are seeded by build_player.
+        # _terminate_thread is seeded by build_player.
         pm._video = None
         pm.menu.is_menu_shown = False
         pm.syncplay._enabled = False
@@ -189,7 +187,6 @@ class _IdleMixin:
         player = pm._player
         pm.idle_quit()
         self.assertTrue(pm._mpv_alive, "idle_quit wrongly killed a needed mpv")
-        self.assertFalse(pm._idle_quit, "idle_quit set the intentional flag")
         self.assertFalse(player.terminated, "idle_quit terminated the player")
 
     def _assert_gated_noop(self, pm):
@@ -205,7 +202,6 @@ class _IdleMixin:
         tp = pm.trickplay
         player = pm._player
         pm.idle_quit()
-        self.assertTrue(pm._idle_quit, "intentional-quit flag not set")
         self.assertFalse(pm._mpv_alive, "mpv still marked alive after idle_quit")
         if tp is not None:
             self.assertEqual(
@@ -228,7 +224,7 @@ class IdleQuitGatingTest(_IdleMixin, unittest.TestCase):
         pm = self._idle_player()
         pm._mpv_alive = False
         pm.idle_quit()
-        self.assertFalse(pm._idle_quit)
+        self.assertFalse(pm._player.terminated)
 
     def test_noop_when_video_playing(self):
         pm = self._idle_player()
@@ -287,7 +283,7 @@ class ShutdownGuardTest(unittest.TestCase):
 
     def _player_with_observers(self):
         # Register the real shutdown handler on a FakeMPV by driving _init_mpv.
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         pm._mpv_alive = False
         pm._ensure_mpv()   # runs _init_mpv -> registers the shutdown callback
         pm._video = None
@@ -298,11 +294,20 @@ class ShutdownGuardTest(unittest.TestCase):
 
     def test_intentional_quit_shutdown_is_silent(self):
         pm = self._player_with_observers()
-        pm._idle_quit = True
+        handle = pm._player
+        pm.menu.is_menu_shown = False
+        pm.syncplay._enabled = False
+        pm.mpvtk_active = False
         stop_cmds = []
         with mock.patch.object(player_module.PlayerManager, "exec_stop_cmd",
-                               staticmethod(lambda: stop_cmds.append(True))):
-            pm._player.fire_event("shutdown")
+                               staticmethod(lambda: stop_cmds.append(True))), \
+                mock.patch.object(player_module.settings, "mpv_ext_start",
+                                  True):
+            pm.idle_quit()
+            self.assertFalse(pm._mpv_alive, "idle_quit did not fire")
+            pm._terminate_thread.join(10)
+            # What the terminate causes: the old handle's own shutdown.
+            handle.fire_event("shutdown")
         self.assertTrue(pm.evt_queue.empty(),
                         "intentional idle-quit shutdown queued a teardown task")
         self.assertEqual(stop_cmds, [],
@@ -312,7 +317,6 @@ class ShutdownGuardTest(unittest.TestCase):
         # Positive control: a genuine (non-idle) mpv shutdown still queues the
         # teardown task so the session is reported / the stop hook runs.
         pm = self._player_with_observers()
-        pm._idle_quit = False
         pm._player.fire_event("shutdown")
         queued = [item[0] for item in list(pm.evt_queue.queue)]
         self.assertIn(pm._handle_mpv_shutdown, queued,
@@ -320,22 +324,52 @@ class ShutdownGuardTest(unittest.TestCase):
 
 
 class ReopenAfterIdleQuitTest(unittest.TestCase):
-    """A play after an idle-quit re-creates mpv via _ensure_mpv, clearing the
-    intentional-quit flag. (The real clip actually playing is covered by the
-    xvfb real-mpv leg.)"""
+    """A play after an idle-quit re-creates mpv via _ensure_mpv. (The real
+    clip actually playing is covered by the xvfb real-mpv leg; a re-opened
+    mpv's shutdown mid-build, on every route, by test_startup_window's
+    ShutdownMidBuildTest.)"""
 
-    def test_ensure_mpv_reopens_and_clears_idle_flag(self):
-        pm = h.build_player(player_module)
-        # Simulate the post-idle-quit state: process gone, flag set.
+    def test_ensure_mpv_reopens_after_idle_quit(self):
+        pm = h.build_player(player_module, test=self)
         pm._mpv_alive = False
-        pm._idle_quit = True
         old_player = pm._player
 
         pm._ensure_mpv()
 
         self.assertTrue(pm._mpv_alive, "mpv was not re-opened")
-        self.assertFalse(pm._idle_quit, "_idle_quit not cleared on re-open")
         self.assertIsNot(pm._player, old_player, "mpv process was not re-created")
+
+
+class SocketCloseIsAShutdownTest(unittest.TestCase):
+    """B7. On the external backend mpv's "shutdown" event may never reach the
+    IPC client; the socket closing is the one certain signal, and the app
+    stayed up with no window when nothing listened for it. Built through the
+    real `_init_mpv` (via `_ensure_mpv`), which is where the listener is
+    attached. Both legs assert something: the libmpv handle must never be
+    handed a jsonipc-only attribute."""
+
+    def _fresh(self):
+        pm = h.build_player(player_module, test=self)
+        pm._mpv_alive = False
+        pm._ensure_mpv()
+        return pm, pm._player
+
+    def test_the_socket_closing_ends_the_session_once(self):
+        pm, handle = self._fresh()
+        if not player_module.is_using_ext_mpv:
+            self.assertNotIn("quit_callback", vars(handle))
+            return
+        self.assertTrue(pm._mpv_alive)
+        pm.should_send_timeline = True
+        handle.close_socket()
+        self.assertTrue(getattr(handle, "_jms_shutdown_seen", False),
+                        "a closed socket did not reach the shutdown path")
+        self.assertFalse(pm.should_send_timeline)
+        # A second close (and the terminate the shutdown path starts, whose
+        # own EOF reaches quit_callback again) must not run it twice.
+        handle.close_socket()
+        if pm._terminate_thread is not None:
+            pm._terminate_thread.join(5)
 
 
 class MenuSurvivesReopenTest(unittest.TestCase):
@@ -346,7 +380,7 @@ class MenuSurvivesReopenTest(unittest.TestCase):
     window while the user was looking at the menu."""
 
     def test_menu_object_and_state_survive_reopen(self):
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         menu = pm.menu
         menu.is_menu_shown = True     # menu is on screen
         pm._mpv_alive = False
@@ -361,7 +395,7 @@ class MenuSurvivesReopenTest(unittest.TestCase):
                       "menu was not pointed at the re-created player")
 
     def test_idle_quit_blocked_by_menu_shown_after_reopen(self):
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         pm.menu.is_menu_shown = True
         pm._mpv_alive = False
         pm._ensure_mpv()
@@ -378,7 +412,7 @@ class MenuSurvivesReopenTest(unittest.TestCase):
         # re-init must reuse it, not construct a new one.
         from jellyfin_mpv_shim.menu import OSDMenu
 
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         pm.menu = None
         pm._mpv_alive = False
         pm._ensure_mpv()
@@ -400,7 +434,7 @@ class SyncPlaySurvivesReopenTest(unittest.TestCase):
     """
 
     def _halted_member(self):
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         pm.syncplay._enabled = True
         pm.syncplay.halt_group_playback()   # what stop() does to a session
         pm._video = None
@@ -443,7 +477,7 @@ class SyncPlaySurvivesReopenTest(unittest.TestCase):
     def test_real_manager_created_once_then_reused(self):
         from jellyfin_mpv_shim.syncplay import SyncPlayManager
 
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         pm.syncplay = None
         pm._mpv_alive = False
         pm._ensure_mpv()
@@ -475,7 +509,7 @@ class WindowLifecycleTest(unittest.TestCase):
     """
 
     def _player(self, browsing=True):
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         pm._mpv_alive = True
         pm._video = None
         pm.mpvtk_active = browsing
@@ -615,7 +649,7 @@ class KeyClaimsSurviveReopenTest(unittest.TestCase):
     """
 
     def _player(self):
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         pm._mpv_alive = True
         pm._video = None
         pm.mpvtk_active = False
@@ -703,7 +737,7 @@ class BrowseHandoffTest(unittest.TestCase):
     """
 
     def _player(self):
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         pm._mpv_alive = True
         pm._video = None
         pm.mpvtk_active = True
@@ -806,7 +840,7 @@ class StopReleasesSyncPlayTest(unittest.TestCase):
     def _player(self, reachable):
         from tests.integration.test_player_state_machine import FakeVideo
 
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         pm._mpv_alive = True
         pm._video = FakeVideo()
         pm.syncplay._enabled = True
@@ -875,7 +909,7 @@ class DyingMpvTest(unittest.TestCase):
     def _player(self):
         from tests.integration.test_player_state_machine import FakeVideo
 
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         pm._video = FakeVideo(has_next=False)
         pm.should_send_timeline = True
         pm.send_timeline_stopped = lambda *a, **kw: None
@@ -916,7 +950,7 @@ class FullscreenPersistTest(unittest.TestCase):
          self.settings.browser_fullscreen) = self._saved
 
     def _player(self):
-        pm = h.build_player(player_module)
+        pm = h.build_player(player_module, test=self)
         pm._mpv_alive = True
         pm._video = None
         return pm

@@ -25,8 +25,13 @@ log = logging.getLogger("mpvtk_browser.config")
 # every exit — editing them in a form the app then overwrites is a setting
 # that appears not to work. The preference that governs them,
 # remember_window_size, stays visible.
+# auto_download_servers is the legacy allow-list, adopted into users.json on
+# the first load after the upgrade and then always empty -- editing it under
+# Advanced would be a text field that does nothing. The live control is the
+# per-server Auto-download checkbox in the Servers tab.
 _HIDDEN = {"language_config", "client_uuid", "config_version",
-           "window_width", "window_height", "window_maximized"}
+           "window_width", "window_height", "window_maximized",
+           "auto_download_servers"}
 
 # Passthrough toggles, in the order they should appear, paired with the mpv
 # codec name that decides whether the current audio mode offers them at all.
@@ -108,6 +113,22 @@ HUD_ONLY = ("hud_grab_keys", "hud_wake_key", "hud_scrim", "hud_autohide",
 #: show a setting rather than to hide it.
 TRICKPLAY_DEPENDENT = ("trickplay_fast_mode",)
 
+#: Read only when a `language_preference` preset builds its rules, so it does
+#: nothing under Unset or Custom -- and Custom is the default.
+LANGUAGE_PRESET_DEPENDENT = ("preferred_language",)
+
+
+def language_preset_builds_rules():
+    """Whether the chosen `language_preference` writes rules, and so reads
+    `preferred_language`. Asks `preset_rules` itself, so a new preset cannot
+    leave the row hidden while it is in use."""
+    from ..language_config import preset_rules
+
+    try:
+        return bool(preset_rules(settings.language_preference or "", "eng"))
+    except Exception:
+        return False
+
 
 def hud_style_selected():
     """Whether the in-window playback HUD is what `osc_style` resolves to.
@@ -156,7 +177,7 @@ TAB_SECTIONS = {
         # needs it cannot read anything else on this screen to find it, and
         # may well be reading it through a phone camera.
         (_("This Device"), ["lang", "player_name", "raise_mpv",
-                            "discord_presence",
+                            "discord_presence", "mpris",
                             "check_updates", "notify_updates"]),
         # A controller drives the *library* as much as playback -- it is the
         # couch input for the whole app, not a player control -- so it sits
@@ -196,6 +217,7 @@ TAB_SECTIONS = {
         (_("Library Browser"), ["library_image_cache_mb",
                                 "scroll_wheel_pixels",
                                 "scroll_mode", "paginated",
+                                "remember_filters",
                                 "grid_fill",
                                 "backdrop_full_width",
                                 "detail_poster",
@@ -224,6 +246,11 @@ TAB_SECTIONS = {
                           "auto_download_next_up_limit",
                           "auto_download_lookahead", "auto_download_max_gb",
                           "auto_download_delete_watched",
+                          # Under the toggle it qualifies, not beside the
+                          # other number: it is a modifier on "once
+                          # watched", and next to "Delete Unwatched After"
+                          # the two read as a pair of independent timers.
+                          "auto_download_keep_watched_hours",
                           "auto_download_keep_days",
                           "auto_download_interval_mins"]),
         # Behind the disclosure, directly under the settings they qualify
@@ -266,6 +293,7 @@ TAB_SECTIONS = {
                             "transcode_hevc", "transcode_av1",
                             "transcode_4k", "transcode_hdr",
                             "transcode_hi10p", "transcode_dolby_vision",
+                            "extract_image_subtitles",
                             "force_video_codec", "force_audio_codec"]),
         # Debanding and rendering quality lead, ahead of the shader pack:
         # they are the two answers that cost nothing to try and do not
@@ -341,6 +369,7 @@ RESTART_REQUIRED = frozenset({
     # `if settings.discord_presence:` at module scope in player.py -- an
     # import guard, so nothing short of a restart re-runs it.
     "discord_presence",
+    "mpris",
     # Handed to each JellyfinClient at construction; until then the servers
     # go on showing the old name.
     "player_name",
@@ -644,6 +673,8 @@ LABEL_OVERRIDES = {
     "auto_download_lookahead": _("Episodes to Keep Ahead (0 = off)"),
     "auto_download_max_gb": _("Storage Limit for Automatic Downloads (GB)"),
     "auto_download_delete_watched": _("Delete Automatic Downloads Once Watched"),
+    "auto_download_keep_watched_hours": _(
+        "Keep Watched Downloads For (hours, 0 = delete right away)"),
     "auto_download_keep_days": _("Delete Unwatched After (days, 0 = never)"),
     "auto_download_interval_mins": _("Check Every (minutes)"),
     "auto_download_lookahead_min": _("Top Up When Fewer Than (episodes)"),
@@ -659,6 +690,7 @@ LABEL_OVERRIDES = {
     "thumbnail_enable": _("Enable Trickplay Thumbnails"),
     "trickplay_fast_mode": _("Load All Seek Previews at Once"),
     "discord_presence": _("Show What You're Watching in Discord"),
+    "mpris": _("Desktop Media Controls"),
     "ui_scale": _("Interface Scale"),
     "ui_text_scale": _("Text size"),
     "ui_text_min": _("Minimum Text Size"),
@@ -667,6 +699,7 @@ LABEL_OVERRIDES = {
     "backdrop_full_width": _("Full-Width Backdrops"),
     "clock_12h": _("12-Hour Clock"),
     "grid_fill": _("Grid Spacing"),
+    "remember_filters": _("Remember Library Filters"),
     "logo_legibility_live_tv": _("Make Live TV logos more legible"),
     "logo_legibility_library": _("Make library logos more legible"),
     # Named for what they do to the page, not for the module they belong
@@ -729,6 +762,29 @@ CAST_TARGET_NOTE = _(
 # Explanatory line rendered under a setting, for the ones whose default
 # isn't self-explanatory from the label alone.
 NOTES = {
+    # The trap this exists for: the list *looks* like the control and is inert
+    # on its own, because both switches below it default off -- so somebody
+    # who edits the languages and sees nothing change has found nothing
+    # wrong. It also says what the filter reaches, since the name promises
+    # more than it does: the track MENUS, not what gets chosen for you.
+    "lang_filter": _(
+        "This list does nothing on its own -- turn on one of the two "
+        "switches below it. It changes which tracks the audio and subtitle "
+        "menus offer you, not which one is picked automatically; the preset "
+        "above is what does that. \"und\" means untagged, so removing it "
+        "hides untagged tracks as well."),
+    # What each preset writes is otherwise only readable in
+    # `language_config.preset_rules`, and one of those rules is a fact nobody
+    # could guess from the dropdown: every "subbed" preset assumes the
+    # original audio is Japanese. Said here rather than only in the docs,
+    # because this is where the choice is made.
+    "language_preference": _(
+        "\"Subbed\" keeps the original audio and adds full subtitles in your "
+        "language. \"Dubbed\" prefers audio in your language with signs and "
+        "songs subtitles, and falls back to subbed where there is no dub. "
+        "The \"shows only\" pair leaves films at whatever the server picks. "
+        "The subbed presets assume the original audio is Japanese; if yours "
+        "is not, choose Custom and write the rules yourself."),
     # The percentage is the point of the note as much as the restart is: a
     # language at 30% is mostly English and picking it should not look like
     # a fault. Translating is where that number moves, so the note says so.
@@ -783,6 +839,15 @@ NOTES = {
                        "changing it hands Enter back to MPV. The game "
                        "controller's Confirm button and a phone's Select "
                        "follow it."),
+    # "grace", "household" and "rewatch" are all words somebody types into
+    # the search box looking for this, and none of them is in the label.
+    # The second sentence is the one that stops it reading as a bug report:
+    # a full download folder still evicts inside the window.
+    "auto_download_keep_watched_hours": _(
+        "A grace period after you finish something: it stays downloaded for "
+        "this long, so you can rewatch it or somebody else in the house can "
+        "catch up, instead of going on the next check. Running out of "
+        "storage still removes watched downloads before the time is up."),
     # A blank numeric field meaning "use the setting above" is not
     # guessable from a label, and these three are the ones where leaving
     # them alone is the right answer for almost everybody.
@@ -811,7 +876,7 @@ NOTES = {
     # 16ad0bb4, which took the flatpak from v0.41.0 to master for an
     # unrelated HDR fix (#687) -- so this is not upstream drift we failed
     # to track. renderer.lua's phud_bind_summon leans on the old default
-    # and was left behind; see docs/RELEASE_SHAPE_POST_3.0.0.md section 1.
+    # and was left behind; see docs/archive/RELEASE_SHAPE_POST_3.0.0.md section 1.
     # Naming the effect would go stale again at the next such change, so
     # it names where the answer comes from.
     "mouse_click_pauses": _("Off gives MPV's own mouse behaviour instead: "
@@ -854,6 +919,13 @@ NOTES = {
         "preset: better upscaling and HDR handling, at some GPU cost. It "
         "needs no shader files and does not use up your shader profile, so "
         "it is the thing to try before the shader pack below."),
+    "extract_image_subtitles": _(
+        "When a video is transcoded, show its built-in Blu-ray or DVD (PGS, "
+        "VobSub) subtitles as a separate track instead of burning them into "
+        "the picture, so they stay sharp and can be switched without "
+        "restarting. Showing one makes the server extract every subtitle "
+        "track in the file first, which takes time and server disk space on "
+        "a large file. Subtitles in their own file are not affected."),
     "network_buffer": _(
         "How far ahead of playback to read. MPV's default is one second, "
         "which is short for a server reached over the internet or a slow "
@@ -923,6 +995,11 @@ NOTES = {
                           "server per video, which costs disk space and "
                           "memory -- tens of MB for an episode, a few "
                           "hundred for a long film."),
+    "preferred_language": _("The language to use for dubbed audio or subbed "
+                            "subtitles. Note the preference heuristics are "
+                            "built around English naming conventions, your "
+                            "mileage may vary. Use a language code such as "
+                            "eng."),
     "trickplay_fast_mode": _("Seek previews are normally fetched a few "
                              "minutes at a time around where you are "
                              "seeking, so scrubbing somewhere new waits "
@@ -963,6 +1040,9 @@ NOTES = {
     # settings/general.py raises it, and only for someone it is actually
     # broken for.
     "discord_presence": _("Discord Rich Presence."),
+    "mpris": _("Lets keyboard media keys, headset buttons, the lock screen "
+               "and desktop media widgets play, pause and skip, and shows "
+               "what is playing with its cover (MPRIS, Linux only)."),
     "audio_device": _("Leave this to Default unless setting up passthrough. "
                       "Note some audio servers like Pipewire don't like "
                       "passthrough and will need to be disabled for a card "
@@ -976,6 +1056,10 @@ NOTES = {
                    "scrolling: each page is one screenful with First / "
                    "Previous / Next / Last controls and a page number you can "
                    "type into. Easier than precise scrolling on a trackpad."),
+    "remember_filters": _("Reopen each library with the filters it had "
+                          "last time (genre, unplayed, favorites and the "
+                          "rest), saved to your account on the server. Off, "
+                          "filters only last until you leave the library."),
     "logo_legibility_live_tv": _(
         "Channel logos are ink on a transparent background, drawn for the "
         "white page other clients put them on, so on a dark one the black ones"
@@ -1129,6 +1213,7 @@ def sections(tab=None):
     curated = ({k for _c, k in AUDIO_PASSTHROUGH_KEYS} | set(AUDIO_MODE_ONLY)
                | set(TRAY_DEPENDENT) | set(BACKGROUND_DEPENDENT)
                | set(HUD_ONLY) | set(TRICKPLAY_DEPENDENT)
+               | set(LANGUAGE_PRESET_DEPENDENT)
                | {"audio_exclusive"})
     out = []
     try:
@@ -1143,6 +1228,8 @@ def sections(tab=None):
         shown.update(HUD_ONLY)
     if settings.thumbnail_enable:
         shown.update(TRICKPLAY_DEPENDENT)
+    if language_preset_builds_rules():
+        shown.update(LANGUAGE_PRESET_DEPENDENT)
     keep_running = "close_to_tray" if tray_available() else "allow_background"
     shown.add(keep_running)
     if getattr(settings, keep_running, False):
@@ -1372,7 +1459,8 @@ def set_setting(key, value):
     if kind is None:
         return False
     try:
-        if value is None and is_nullable(key):
+        # "" too: a cleared TextBox submits "", never None.
+        if (value is None or value == "") and is_nullable(key):
             setattr(settings, key, None)
         else:
             setattr(settings, key, coerce(kind, value))

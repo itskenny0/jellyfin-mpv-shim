@@ -4,6 +4,17 @@ Facts about the **server**, not about our UI. Almost everything here has been
 measured against a real server — usually both a 10.11 and a 12.0 — or read out
 of the server source, and every one of them has cost a bug at least once.
 
+**Supported server versions** (owner, 2026-10-18): "10.11 and 12.0 are the
+targeted versions; older than that CVEs in Jellyfin itself become an issue".
+For anything older: "Support of anything older is not worth spending extra
+effort on beyond "catch the exception for something genuinely optional"." So
+no route gets a legacy fallback or a version branch for an older server — the
+routes the shim uses that exist only from 10.9 on (`UserItems/Resume`,
+`/Items/{id}/LocalTrailers`, `/Items/{id}/SpecialFeatures`) have none, and the
+optional ones cost their
+button or row when they fail. Code that already handles older servers stays
+until someone chooses to clean it up.
+
 The rule that generates most of this file: **the server almost never tells you
 that you got it wrong.** It drops what it cannot parse and answers 200. So a
 parameter name, an enum spelling or a `Fields` value taken from an SDK or from
@@ -61,7 +72,7 @@ Measured on the v12 QA server: `AudioLanguages=eng` is **1108 of 1131** through
 `/Items` and **1131** through the legacy route. So a filter can be perfectly
 well formed, perfectly supported by the server, and do nothing at all for us.
 **Measure a filter on `/Items` before concluding the server ignores it** — that
-mistake cost a wrong entry in `docs/UI_FIXES_4.md` §19 that had to be retracted.
+mistake cost a wrong entry in `docs/archive/UI_FIXES_4.md` §19 that had to be retracted.
 
 `items_api.py` is the modern twin. Three things about it:
 
@@ -330,6 +341,13 @@ reached two ways has two keys. A real setting observed in the wild:
 `items-<parentId>-<setting>` last) and a write goes back to the key it was read
 from. `viewType` is a key this client used to write and **nothing in
 jellyfin-web has ever read**.
+
+`mpvshim-filters` is a key this client writes and reads **alone**: web has no
+server-side filter setting to share — its legacy filter menu writes a scatter
+of per-setting `-filter-*` keys, its one JSON-blob `-filter` key is
+localStorage-only (`saveQuerySettings` passes `enableOnServer: false`), and its
+modern app keeps view settings per browser. The value is the shim's own filter
+dict, JSON-encoded whole, so no other client could apply it even by accident.
 
 ### 7.4 Live TV guide preferences
 
@@ -604,7 +622,26 @@ stores its position verbatim — see §12.
   **Transcode**. jellyfin-web's *display* vocabulary differs from Jellyfin's
   `PlayMethod` enum — it shows "Direct playing" for a `static=true` stream as
   well as for a file opened directly.
-- **Jellyfin refuses to serve PGS subtitles as external.**
+- **External streams are numbered first.** Sidecar audio and subtitles take
+  `Index` 0..n, ahead of the video and the file's own tracks (10.11.11 and
+  12.2). So index 0 is a real stream, and usually a sidecar: anything that
+  tests an index for truth drops it. jellyfin-apiclient-python did exactly
+  that in `get_play_info` until 1.20.2, which the pin requires.
+- **A selected external audio track always transcodes** (`AudioIsExternal`,
+  every version): there is no route that hands a client the sidecar raw.
+- **The server remembers each user's audio pick per item**
+  (`RememberAudioSelections`, on by default) from progress reports, and serves
+  it back as that user's `DefaultAudioStreamIndex`. While remembering is on it
+  never clears it, only overwrites it — so one test that ends on a sidecar
+  track makes every later start of that item a transcode for that account.
+- **PGS sidecars are served raw from 10.10**, given an `External` `pgssub`
+  profile; without one they are `Encode`. 12.2 answers with ranges, 10.11
+  sends the whole file. The old "refuses to serve PGS as external" was true
+  only before 10.10.
+- **`SubtitleProfile.Container` is ignored before 12.0.** 12.0 added
+  `{dvdsub, External, Container: mks}` for VobSub as an `.mks`; 10.11 matches
+  that entry on the format alone and hands out sidecar urls for VobSub `.mks`
+  (404) and `.idx/.sub` (400). `utils.get_profile` offers it to 12+ only.
 - **`IsExternalUrl` is set exactly when a subtitle's `Path` is an absolute
   http(s) URI** (`StreamInfo.cs:1264-1274`).
 - **A Photo has no MediaSources, so `PlaybackInfo` is skipped entirely** —
@@ -694,6 +731,42 @@ offers one that 403s.
 **An absent policy key means an older server with no such setting — fail
 open.**
 
+## 13b. An item id is a hash of the path, and nothing else
+
+**Two servers indexing the same filesystem path hand out byte-identical item
+ids.** Not a rule of thumb — the derivation, measured against 12.0.0 on four
+item types (Movie, Episode, Season, Photo):
+
+```python
+import hashlib
+
+def item_id(dotnet_type, path):
+    d = hashlib.md5((dotnet_type + path).encode("utf-16-le")).digest()
+    # .NET lays a Guid's first three fields out little-endian, so the hex
+    # string is not the plain digest. This is the whole trick.
+    return (d[3::-1] + d[5:3:-1] + d[7:5:-1] + d[8:]).hex()
+
+item_id("MediaBrowser.Controller.Entities.Movies.Movie", "/media/Some Film.mkv")
+```
+
+The type names are the .NET class names: `...Entities.Movies.Movie`,
+`...Entities.TV.Episode`, `...Entities.TV.Season`, `...Entities.Photo`.
+
+**There is no server, library or install component in it.** So two servers
+over one NAS mount, or two Docker instances both using `/media`, produce the
+same ids — and in the second case for *different files*. Which is why the
+download catalog only answers "we have this" for the server that owns the
+row: an unscoped answer can serve one server's film for another's.
+`docs/offline-sync.md` 3b for the rule, `docs/do-not-fix.md` F43 for what
+is still not possible.
+
+Two consequences worth keeping separate:
+
+- **Same path, same bytes** (a shared mount) — the collision is benign in
+  content and wrong only in bookkeeping.
+- **Same path, different bytes** (two installs with the same internal mount
+  point) — the collision serves the wrong film, silently.
+
 ## 14. Item types, sorting, pagination and other shapes
 
 - **`Type` depends on which resolver ran; `MediaType` is the stable axis.** The
@@ -760,3 +833,76 @@ because the apiclient has no `max_height`.
 
 **The server caches per exact pixel size**, which is why every distinct width is a full
 price fetch and why the client quantises its requests. See `docs/artwork-pipeline.md`.
+
+## Trickplay: the server trusts tiles it did not make
+
+Read in the server source (12.0 `6c073e19dd`; tags `v10.9.0`–`v10.11.9` checked),
+and the generated half measured on the 12.0 QA server:
+
+- **The generator always makes uniform, padded mosaics.**
+  `SkiaEncoder.CreateTrickplayTile` allocates `imgWidth*tileWidth ×
+  imgHeight*tileHeight` and throws on any frame whose size differs from the first,
+  so a partial last tile is padded to the full grid (a 66-thumbnail item at 10×10
+  serves one 3200×2400 tile, exactly the manifest's size).
+- **Tiles already on disk are imported as they are.** When a tile directory exists
+  and the database has no row for that width — a `<file>.trickplay` folder saved
+  with the media and kept across a re-rip at the same name, a reset database, a
+  re-added library — `TrickplayManager` sets `Height` to the **largest**
+  `ceil(tile height / TileHeight)` over the tiles (10.10 onwards), or 12.0's
+  scan-time discovery takes it from the **first** tile alone, and checks no tile
+  against it. A directory holding two generations gets a manifest some tiles do not
+  match, and those are *smaller* than the manifest says. That is the most likely
+  source of a "Tile size mismatch" report; it is not confirmed against a reporter's
+  server. jellyfin-web positions frames by the manifest's offsets and never checks a
+  tile's size, which would explain "it works in the web client" (misplaced frames
+  rather than a failure) — inferred, not observed.
+- **The same import sets `ThumbnailCount` to the number of tile files**, not of
+  thumbnails, so an imported two-hour film advertises about eight previews. Upstream's
+  to fix.
+
+The shim accepts one cut short to the rows it fills, as long as it holds every frame
+asked for -- an imported last tile, unpadded. Any other tile that does not match it
+refuses (`bifdecode.BadTile`), records the
+window so scrubbing does not re-fetch it, and logs the sizes once, including
+whether the tile still divides into the grid — the signature of the
+two-generation case (`docs/artwork-pipeline.md` §11.5).
+
+## 15. Special Features and trailers
+
+Read in the server source (12.2 `ca0f16eb7c` and `v10.11.9`) and in jellyfin-web
+`ee8efb41`; the e2e in `tests/e2e/test_special_features.py` measures the parts
+the shim relies on against both QA servers.
+
+- **`GET /Items/{id}/SpecialFeatures?userId=` is a bare array** — no paging, no
+  `Fields`, no sort. The DTOs are full: `ExtraType`, `UserData`, `ImageTags`,
+  `RunTimeTicks` are all there (`UserLibraryController.cs:466-492`). The
+  `/Users/{u}/Items/{id}/SpecialFeatures` spelling is `[Obsolete]`, as is the
+  apiclient's `LocalTrailers` route; both have an `/Items/{id}/…` form in 10.11.
+- **It never holds a trailer or theme media.** Only the display extra types
+  come back (`BaseItem.cs:82-93`): Unknown, BehindTheScenes, Clip, DeletedScene,
+  Interview, Sample, Scene, Featurette, Short. Trailers are their own route and
+  web's Trailer button.
+- **SortName order, one list.** Web draws it as one row with no grouping.
+- **On 12.x the count and the list disagree.** `SpecialFeatureCount` is not
+  parental-filtered and the list is (`DtoService.cs:1497-1515` vs
+  `UserLibraryController.cs:490`), so a count of 3 can fetch none. On 10.11
+  neither filters. The shim hides an empty row; web draws a bare heading.
+- **The counts come free on the single-item route** and are absent from list
+  queries unless named. `DETAIL_FIELDS` names them anyway. `get_seasons` names
+  them (and `RemoteTrailers`), and the season page reads them there rather
+  than making a `get_item` of its own — measured on both QA servers,
+  2026-10-18: `/Shows/{id}/Seasons` returns all three on every season when
+  asked.
+- **An extra is a `Video` with `ExtraType` set and a null `ParentId`.** No
+  `OwnerId` in the DTO, so nothing on it leads back to its film. `ExtraType` is
+  the only reliable signal (`extras.is_extra`): a home video is a `Video` too,
+  and a null `ParentId` is not unique to extras.
+- **Extras are never in a library query** — not lists, search, resume, latest
+  or next up (their `TopParentId` is null) — but `/Items/{id}` and `Ids=` reach
+  them, and a playlist can hold one.
+- **`hasSpecialFeature=true` on 12.x drops films whose only extras are
+  `Unknown`** (an `extras/` folder), so the "Has Special Features" filter can
+  miss one the detail page shows a row for. The server's wart, not ours.
+- **An extra has its own UserData.** The server copies the owner's overview,
+  ratings and genres onto it, and on 12.2 renames an owner-named extra to its
+  localized type ("Featurette 2"); 10.11 keeps the file name.

@@ -14,12 +14,14 @@
 #     wildly different cost.
 # ---------------------------------------------------------------------------
 
+import functools
 import logging
 import os
 import re
 import sys
 import time
 import json
+import random
 
 from threading import RLock, Lock, Thread, Event
 from queue import Queue, Empty as queue_empty
@@ -32,6 +34,7 @@ import threading
 from .utils import (same_origin, synchronous, Timer, get_resource,
                     item_is_audio)
 from .media import segment_labels
+from . import mpv_guard
 from .mpv_events import observe as observe_property
 from .mpv_events import wait_property
 from .player_audio import AudioMixin
@@ -227,8 +230,8 @@ if hasattr(mpv, "ShutdownError"):
 else:
     _mpv_errors = (BrokenPipeError, TimeoutError)
 
-# How long to wait for an mpv command's reply once the window is going
-# away. Only the external (jsonipc) backend needs it: a command there is a
+# How long to wait for an mpv command's reply once the app is quitting.
+# Only the external (jsonipc) backend needs it: a command there is a
 # request/response over a socket waited for with
 # python_mpv_jsonipc.TIMEOUT, which is 120s -- and mpv can accept a
 # command, run it, and exit before writing the reply back, parking the
@@ -355,10 +358,44 @@ mpv_log_levels = {
 # matters because mpv's event thread writes this while a pool worker reads it.
 _recent_mpv_errors = deque(maxlen=8)
 
+# Whether mpv reported the current file's stream failing partway -- the only
+# evidence that tells a stream the server stopped sending (#783) from a file
+# that is genuinely shorter than its metadata says: both end with reason
+# "eof", eof-reached, and mpv's own duration as wrong as the server's.
+_stream_failed = threading.Event()
+
+# Lines logged when a transfer breaks mid-body or an HLS segment fails,
+# measured on mpv master (curl) and 0.40 (ffmpeg's http). NOT a failure to
+# *open*: an external subtitle that fails to load logs "HTTP error N" and
+# "stream: Failed to open ..." exactly as a dead stream's open would, and it
+# must not turn the item's clean end into an interruption.
+# tests/test_playback_failure.py:StreamFailureLineTest holds the lines.
+_STREAM_FAILURE_LINES = (
+    ("curl", re.compile(r"Transferred a partial file|^transfer failed|"
+                        r"retrying \(#\d+\) from")),
+    ("ffmpeg", re.compile(r"^https?: (Stream ends prematurely|"
+                          r"Will reconnect)")),
+    ("ffmpeg/demuxer", re.compile(r"^hls: Failed to open segment")),
+)
+
+
+def is_stream_failure(prefix: str, text: str) -> bool:
+    """Whether one mpv log line says the playing stream failed partway."""
+    for want, pattern in _STREAM_FAILURE_LINES:
+        if prefix == want and pattern.search(text.strip()):
+            return True
+    return False
+
+
+def stream_failed() -> bool:
+    """Whether the current file's stream failed partway (see above)."""
+    return _stream_failed.is_set()
+
 
 def clear_mpv_errors():
     """Drop stale errors so a failed load can't report the previous file's."""
     _recent_mpv_errors.clear()
+    _stream_failed.clear()
 
 
 def last_mpv_error():
@@ -409,6 +446,8 @@ def mpv_log_handler(level: str, prefix: str, text: str):
     message = "{0}: {1}".format(prefix, text)
     if level in ("fatal", "error"):
         _recent_mpv_errors.append(message.strip())
+    if level in ("fatal", "error", "warn") and is_stream_failure(prefix, text):
+        _stream_failed.set()
     if level in mpv_log_levels:
         mpv_log_levels[level](message)
     else:
@@ -581,12 +620,65 @@ def chapter_target(chapters, pos, direction):
 _UNSET = object()
 
 
+#: Leaf lock for mpv's lifecycle facts: a handle's shutdown mark, which
+#: handle is still being built, and `_mpv_alive`. Held only around reads and
+#: writes of those -- never across terminate(), a join, a property read or a
+#: Thread.start() -- and never takes `_lock`. docs/mpv-backends.md section 8.
+#: No "_lock" in the name: test_startup_window.wait_parked reads any
+#: `with ..._lock` line as a thread parked on the player's `_lock`.
+_LIFECYCLE_LOCK = threading.Lock()
+#: Guards `_stop_owed`: ends of playback race each other across threads
+#: (a stop, the action thread's end of queue, a lost connection).
+_STOP_OWED_LOCK = threading.Lock()
+
+def _shutdown_seen(handle):
+    """Read through `__dict__`: on libmpv an unset attribute is a property
+    read, which raises on a dead core (docs/mpv-backends.md §1)."""
+    return getattr(handle, "__dict__", {}).get("_jms_shutdown_seen", False)
+
+
+def _set_shutdown_seen(handle):
+    """Hold `_LIFECYCLE_LOCK`."""
+    try:
+        handle._jms_shutdown_seen = True
+    except Exception:
+        pass
+
+
+def _mark_own_close(handle):
+    """Before we terminate mpv ourselves: mark the handle as already shut
+    down, with the same once-per-handle flag _on_shutdown_event sets, so the
+    "shutdown" event and _on_ipc_closed that our close causes do not run the
+    outside-shutdown path (a second terminate, the teardown, stop_cmd)."""
+    with _LIFECYCLE_LOCK:
+        _set_shutdown_seen(handle)
+
+
+class MpvShutDownDuringBuild(RuntimeError):
+    """The mpv being built shut down before the build published it."""
+
+
 class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
     """
     The underlying player is thread safe, however, locks are used in this
     class to prevent concurrent control events hitting the player, which
     violates assumptions.
     """
+
+    # The thread re-creating mpv, or None. Class-level so players built with
+    # __new__ (the test harness) have it too. See _reopen_mpv.
+    _mpv_build = None
+    # The handle `_init_mpv` constructed and has not yet published or
+    # abandoned. Under `_LIFECYCLE_LOCK`.
+    _mpv_building = None
+    # Re-opens that failed (`_reopen_mpv`), and the last one's error.
+    _mpv_build_failures = 0
+    _mpv_build_error = None
+    # A re-open failed and the app is shutting down: nothing builds again.
+    _mpv_exiting = False
+    # Called with the error when mpv cannot be re-created; main() wires it
+    # to its orderly exit. Class-level for players built with __new__.
+    on_reopen_failed = None
 
     def __init__(self):
         self._video = None
@@ -595,8 +687,10 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         # (media_source, aid, sid) of the playing item, carried to the next
         # episode in the queue (jellyfin-web-style track matching).
         self._track_memory = None
+        # sidecar index -> mpv track id, once loaded; and the indexes whose
+        # load is in flight, to the epoch that started it (_add_external_sub).
         self.external_subtitles = {}
-        self.external_subtitles_rev = {}
+        self._pending_subs = {}
         self.should_send_timeline = False
         self.start_time = None
         self.url = None
@@ -661,11 +755,6 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         self._hud_skip = None
         self._osc_script_loaded = False
         self._mpv_alive = False
-        # True when mpv was terminated intentionally to save resources while
-        # idle (mpv_idle_quit), as opposed to a crash / user-close. Lets the
-        # shutdown path stay silent — there's no session to report. Cleared
-        # when the process is re-created on the next play.
-        self._idle_quit = False
         # The thread tearing down a previous mpv instance. A re-open joins it
         # before rebuilding: the old event thread must be dead before we drain
         # its leftover queued tasks (so none re-queue after the drain — see
@@ -742,6 +831,10 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         # every playback state change, for the browser's music bar. Kept as a
         # plain attribute so the player has no hard dependency on the GUI.
         self.on_playstate = None
+        # Also set by the UI: told the position a stop reported, so a page
+        # showing that item can say Resume from there before the server's
+        # UserDataChanged (and the re-read after it) arrives.
+        self.on_stopped_at = None
         # Set True while the in-window mpvtk browser owns the window (browse
         # mode, and the cast screen). Guards idle_quit so an on-screen UI
         # never has the window torn out from under it.
@@ -822,6 +915,7 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         self.on_mpv_gone = None
         self.on_mpv_terminated = None
         self.on_mpv_recreated = None
+        self.on_reopen_failed = None
         # BACK/ESC handler for the in-window UI. Returns True when it
         # consumed the press; at the root of its nav stack it declines and
         # ESC keeps its old meaning (leave fullscreen).
@@ -891,8 +985,9 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         # finished_callbacks onto evt_queue; if they survive into the re-opened
         # session the pump runs them against the NEW video — _handle_mpv_shutdown
         # nulls self._video, after which the new player's eof is ignored and
-        # auto-advance silently stops. The terminate join above guarantees the
-        # old event thread is dead, so nothing re-queues after this drain.
+        # auto-advance silently stops. Unless the join above timed out, the
+        # old event thread is dead and nothing re-queues after this drain;
+        # a timeout is given up on (docs/do-not-fix.md F53).
         while True:
             try:
                 self.evt_queue.get_nowait()
@@ -964,9 +1059,16 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         dropped_gamepad = False
         dropped_osc = False
 
+        # A subclass of whichever backend is live, so every property
+        # write this app makes goes through one interception point and a
+        # refusal cannot become a Python attribute -- see mpv_guard. The
+        # class is read per call for the same reason the backend globals are:
+        # the integration harness swaps the backend module underneath us.
+        guarded = mpv_guard.guarded(mpv.MPV)
+
         while True:
             try:
-                player = mpv.MPV(**kwargs, **options)
+                player = guarded(**kwargs, **options)
             except FileNotFoundError:
                 # There is no mpv binary to spawn. Handled ahead of the
                 # retries rather than by them, for two reasons: dropping an
@@ -1023,15 +1125,21 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
                             "falling back to the command line and the OSD "
                             "menu.", OSC_OPTION)
                 self._lua_works = False
+            # Only now: both backends assign their own bookkeeping through
+            # __setattr__ on the way up, and some of it really is a plain
+            # Python attribute. See mpv_guard.arm.
+            mpv_guard.arm(player)
             return player
 
-    def _init_mpv(self):
+    def _init_mpv(self, caller=None):
+        """Build mpv. Returns whether this was a re-open. `caller` is who
+        asked, for the log; a re-open passes its own."""
         # Re-open reuses this method; drop the previous instance's trickplay
         # thread first so recovery/idle cycles don't leak it.
         # getattr: _player isn't bound until the first init finishes.
         reopen = getattr(self, "_player", None) is not None
-        wlog.info("CREATE mpv (%s) <- %s",
-                  "re-open" if reopen else "first", player_window._caller())
+        wlog.info("CREATE mpv (%s) <- %s", "re-open" if reopen else "first",
+                  caller or player_window._caller())
         self._teardown_player()
 
         osc_style = self._effective_osc_style()
@@ -1079,7 +1187,7 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         )
         self._geometry_armed = mpv_options["geometry"]
 
-        self._player = self._construct_mpv(
+        player = self._construct_mpv(
             mpv_options,
             input_default_bindings=True,
             input_vo_keyboard=True,
@@ -1087,6 +1195,46 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             log_handler=mpv_log_handler,
             loglevel=mpv_loglevel_for(settings.mpv_log_level),
         )
+        with _LIFECYCLE_LOCK:
+            self._player = player
+            self._mpv_building = player
+        try:
+            self._configure_new_mpv(osc_style)
+        except BaseException:
+            self._abandon_build()
+            raise
+        return reopen
+
+    def _abandon_build(self):
+        """A build failed past `_construct_mpv`: the new mpv is running and
+        nothing drives it. Terminate it the way `idle_quit` does, minus
+        `on_mpv_gone` (no UI was attached to it yet), so the next re-open
+        joins the terminate rather than building on top of it."""
+        wlog.error("mpv build failed; terminating the half-built mpv")
+        player = self._player
+        try:
+            self._teardown_player()
+        except Exception:
+            log.debug("teardown after a failed build failed", exc_info=True)
+        # Ours to terminate, even when it shut down mid-build: its shutdown
+        # handler left it to us (_on_shutdown_event).
+        with _LIFECYCLE_LOCK:
+            _set_shutdown_seen(player)
+            self._mpv_building = None
+        self._mark_mpv_dead()
+        self._terminate_thread = Thread(
+            target=self._terminate_mpv, args=(player,), daemon=True
+        )
+        self._terminate_thread.start()
+
+    def _configure_new_mpv(self, osc_style):
+        """Everything `_init_mpv` does to a handle once it exists."""
+        if is_using_ext_mpv:
+            # Read at call time by python-mpv-jsonipc, so bound to THIS
+            # handle: a replaced handle closing must not shut down its
+            # successor. See _on_ipc_closed.
+            self._player.quit_callback = functools.partial(
+                self._on_ipc_closed, self._player)
 
         # **Before anything else touches this handle.** The shader pack is the
         # reason: `OSDMenu` / `menu.update_player` below construct a
@@ -1190,22 +1338,24 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
                     log.error("Could not register Discord join callback.",
                               exc_info=True)
 
-        if hasattr(self._player, "osc"):
-            self.enable_osc(self.osc_enabled)
-        else:
-            log.warning("This mpv version doesn't support on-screen controller.")
+        # Guarded: on jsonipc even the hasattr is an IPC read that can raise.
+        try:
+            if settings.screenshot_dir is not None:
+                if hasattr(self._player, "screenshot_directory"):
+                    self._player.screenshot_directory = settings.screenshot_dir
+                else:
+                    log.warning(
+                        "This mpv version doesn't support setting the screenshot directory."
+                    )
+        except Exception:
+            log.error("Could not set the screenshot directory.", exc_info=True)
 
-        if settings.screenshot_dir is not None:
-            if hasattr(self._player, "screenshot_directory"):
-                self._player.screenshot_directory = settings.screenshot_dir
-            else:
-                log.warning(
-                    "This mpv version doesn't support setting the screenshot directory."
-                )
-
-        if hasattr(self._player, "resume_playback"):
-            # This can lead to unwanted skipping of videos
-            self._player.resume_playback = False
+        try:
+            if hasattr(self._player, "resume_playback"):
+                # This can lead to unwanted skipping of videos
+                self._player.resume_playback = False
+        except Exception:
+            log.error("Could not turn off resume_playback.", exc_info=True)
 
         # Fresh mpv instance: nothing has been applied to it yet, and the
         # previous instance's snapshot describes a player that no longer
@@ -1231,12 +1381,10 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         try:
             self.apply_audio_settings()
         except Exception:
-            # Never abort _init_mpv over audio config. We are past mpv's
-            # construction but before _mpv_alive and the event/key bindings,
-            # so escaping here would leave a live mpv window the shim does
-            # not drive and _ensure_mpv would later start a second one on top
-            # of it. Every other optional property write here is guarded the
-            # same way.
+            # Never abort _init_mpv over audio config: an escape fails the
+            # build, and a failed re-open quits the app. Optional setup is
+            # tolerated, so every other optional property write here is
+            # guarded the same way. docs/mpv-backends.md section 8.
             log.error("Could not apply audio settings at startup.", exc_info=True)
 
         self._bind_mpv_handlers()
@@ -1256,16 +1404,103 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
                     log.debug("%s unsupported by this mpv", prop,
                               exc_info=True)
 
-        self._mpv_alive = True
+        self._publish_mpv(self._player)
+
+    def _publish_mpv(self, player):
+        """The one place `_mpv_alive` goes True. A handle that shut down
+        while it was being built is a failed build, not a live mpv."""
+        with _LIFECYCLE_LOCK:
+            if _shutdown_seen(player):
+                raise MpvShutDownDuringBuild(
+                    "mpv shut down before its build finished")
+            self._mpv_building = None
+            self._mpv_alive = True
+
+    def _mark_mpv_dead(self, player=None):
+        """The one place `_mpv_alive` goes False. With `player`, only while
+        it is still the current handle: a superseded handle's late terminate
+        must not mark its successor dead. Returns whether it flipped."""
+        with _LIFECYCLE_LOCK:
+            if player is not None and player is not self._player:
+                return False
+            was_alive = self._mpv_alive
+            self._mpv_alive = False
+            return was_alive
+
+    def _reopen_mpv(self):
+        """Re-create a dead mpv. Every re-open comes through here, never
+        straight to `_init_mpv` (#828).
+
+        A caller that finds a build in progress waits for it on `_lock` and
+        returns True on the mpv it built; if that build failed, it gets the
+        failure instead of building another. Returns False only to a call
+        from inside this thread's own build. docs/mpv-backends.md section 8.
+        """
+        caller = player_window._caller()
+        failures = self._mpv_build_failures
+        # The previous mpv's terminate, outside `_lock`, so nothing else that
+        # takes it waits on a dying mpv too. `_teardown_player` joins it again,
+        # which is then instant. A play arrives here holding `_lock` already.
+        term = self._terminate_thread
+        if (term is not None and term is not threading.current_thread()
+                and not self._mpv_alive):
+            term.join(timeout=10)
+        with self._lock:
+            if self._mpv_alive:
+                return True
+            if self._mpv_build is not None:
+                # Only the builder's own thread gets past an RLock mid-build.
+                # Building again from inside the build would orphan the first.
+                wlog.error("mpv re-open asked for from inside its own build "
+                           "<- %s", caller)
+                return False
+            if self._mpv_build_failures != failures:
+                raise RuntimeError("mpv re-open failed on another thread") \
+                    from self._mpv_build_error
+            if self._mpv_exiting:
+                raise RuntimeError("mpv could not be re-created; the app "
+                                   "is shutting down") \
+                    from self._mpv_build_error
+            self._mpv_build = threading.current_thread()
+            try:
+                reopen = self._init_mpv(caller=caller)
+            except BaseException as error:
+                # Any failure, construction included: a waiter that missed
+                # it would build an mpv of its own.
+                self._mpv_build_error = error
+                self._mpv_build_failures += 1
+                self._reopen_failed(error)
+                raise
+            finally:
+                self._mpv_build = None
 
         # Anything attached to the *previous* handle has to move over. Only on
         # a re-open: on first init there is nothing attached yet (the UI
-        # attaches after the player is constructed).
+        # attaches after the player is constructed). Outside `_lock` where
+        # the caller allows it: this reaches the browser.
         if reopen and self.on_mpv_recreated is not None:
             try:
                 self.on_mpv_recreated()
             except Exception:
                 log.error("on_mpv_recreated handler failed", exc_info=True)
+        return True
+
+    def _reopen_failed(self, error):
+        """mpv could not be re-created: shut the app down, orderly, with no
+        retry (jsonipc's launch already retries). Every UI goes through mpv,
+        so without one the app is a cast target and a tray icon that cannot
+        show anything. docs/mpv-backends.md section 8."""
+        with _LIFECYCLE_LOCK:
+            self._mpv_exiting = True
+        log.error("mpv could not be re-created; shutting down",
+                  exc_info=error)
+        hook = self.on_reopen_failed
+        if hook is None:
+            return
+        try:
+            hook(error)
+        except Exception:
+            log.error("on_reopen_failed handler failed", exc_info=True)
 
     # -- mpv key bindings and event handlers -------------------------------
     #
@@ -1361,6 +1596,7 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         self._bind_key(settings.kb_unwatched, self._on_unwatched_key)
         self._bind_key(settings.kb_menu, self._on_menu_key)
         self._bind_key(settings.kb_menu_esc, self._on_menu_esc)
+        self._bind_key(settings.kb_nav_back, self._on_nav_back_key)
         self._bind_key(settings.kb_menu_ok, self._on_menu_ok)
         # #16: `kb_menu_*` are MENU keys and are not bound here at all --
         # the OSD menu installs them itself for exactly as long as it is on
@@ -1397,14 +1633,10 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         self._key_claims["fullscreen"] = {keysweep.FULLSCREEN}
         if self._seek_is_ours():
             self._key_claims["seek"] = {keysweep.SEEK}
-        # Under the lock, which _refresh_key_section's contract requires and
-        # this path did not hold: _bind_mpv_handlers is reachable from
-        # set_browse_window / force_window, neither of which is
-        # @synchronous, on the browser loop thread -- so a GroupJoined
-        # landing on the websocket thread could mutate _key_claims while
-        # this iterated it ("dictionary changed size during iteration",
-        # out of _init_mpv, aborting the window rebuild), or simply lose
-        # the race and install a section without the group's claim in it.
+        # Under the lock, which _refresh_key_section's contract requires. A
+        # re-open holds it already (_reopen_mpv); the first init, from
+        # __init__, does not. Without it a GroupJoined on the websocket
+        # thread could mutate _key_claims while this iterated it.
         with self._lock:
             self._refresh_key_section()
         p.on_key_press("i")(self._on_stats_oneshot)
@@ -1442,7 +1674,10 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         p.event_callback("file-loaded")(self._on_file_loaded)
         self._observe("current-tracks/audio/codec", self._on_audio_codec_change)
         p.event_callback("end-file")(self._on_end_file)
-        p.event_callback("shutdown")(self._on_shutdown_event)
+        # Bound to this handle, like quit_callback: a replaced handle's late
+        # shutdown must not mark or terminate its successor.
+        p.event_callback("shutdown")(
+            functools.partial(self._on_shutdown_event, handle=p))
         p.event_callback("client-message")(self._on_client_message)
 
     # -- key handlers ------------------------------------------------------
@@ -1468,11 +1703,9 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         # hook this used to stop playback, which fired a stopped
         # playstate, which re-opened the browser window immediately.
         log.info("handle_close_win triggered")
-        # From here mpv may exit at any moment, including between
-        # accepting a command and answering it. Everything below runs
-        # on the action thread, so an unbounded reply wait blocks the
-        # whole shutdown behind it — see bound_ipc_replies.
-        bound_ipc_replies()
+        # No bound_ipc_replies here: with a tray this keeps the same mpv,
+        # and the global would cap its every later reply. See
+        # docs/mpv-backends.md section 1.
         handler = self.on_window_closed
         if self.mpvtk_active and handler is not None:
             self.put_task(handler)
@@ -1563,7 +1796,36 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             pass    # the in-window UI consumed it (dialog / go back)
         else:
             self._player.command("set", "fullscreen", "no")
-            self.fullscreen_disable = True
+            # A film's choice only (item 17): in the library UI ESC leaves
+            # fullscreen and records nothing (Izzie, 2026-09-28). With no
+            # library UI the idle window is the player's (set_fullscreen).
+            if not (self.mpvtk_active and self._library_showing()):
+                self.fullscreen_disable = True
+
+    def _on_nav_back_key(self):
+        """"Back", and *only* back -- no fullscreen fallback.
+
+        `_on_menu_esc` above is ESC's handler and ends by leaving fullscreen,
+        which is the half this exists to be free of: at the library ROOT
+        `_nav_back` declines (it wants `mpvtk_active` and `_library_showing`),
+        so the fallback fires and ESC drops fullscreen as well. Users who map
+        a remote button to a literal ESC get that too (#762).
+
+        **ESC is deliberately unchanged.** Plenty of people expect ESC to
+        leave fullscreen, so the answer is a second, unbound key rather than a
+        new meaning for the one everybody has. `_bind_key(None, ...)` is
+        already a no-op, which is what makes "new and unbound" cost nothing.
+
+        Not reached by the mouse thumb buttons or a multimedia Back key, which
+        go through the renderer's `mpvtk_thumb` section and still carry the
+        fullscreen fallback at the library root. Re-routing those would change
+        what the thumb buttons do for people using them today, and the ruling
+        was about leaving ESC alone.
+        """
+        if self.menu.is_menu_shown:
+            self.menu.menu_action("back")
+        else:
+            self._nav_back()
 
     def _on_menu_ok(self):
         """ENTER: confirm the OSD menu, and nothing else.
@@ -1670,6 +1932,16 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             # Seeking started - store current position
             self.playback_time_before_seek = self._player.playback_time
         else:
+            # Where a seek landed, now rather than at the next 5 s tick: a
+            # seek into the last seconds that ends before a tick otherwise
+            # leaves the pre-seek position as "the last known one", and
+            # the end reads as a stream that died far from it (#783).
+            # `_mpv_alive` first: mpv reports seeking off as it shuts down,
+            # and on libmpv a read of a terminated handle is a SIGSEGV.
+            landed = (self._player.playback_time
+                      if getattr(self, "_mpv_alive", False) else None)
+            if landed is not None:
+                self._last_playback_position = landed
             # Seeking ended - check if we should skip intro. Seeks made
             # from the jellyfin OSC's own controls are exempt (it has an
             # explicit skip button; scrubbing must not warp to the end
@@ -1799,11 +2071,22 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         self._load_error_detail = detail
         self._load_failed.set()
 
-    def _on_shutdown_event(self, event):
-        # We quit mpv ourselves to save resources — idle_quit already tore
-        # down and there is no session to report. Don't run the stop hook
-        # or re-terminate.
-        if self._idle_quit:
+    def _on_shutdown_event(self, event, handle=None):
+        if handle is None:
+            handle = self._player
+        # Once per handle: on the external backend this can arrive twice,
+        # as mpv's event and from the socket closing (_on_ipc_closed).
+        with _LIFECYCLE_LOCK:
+            if _shutdown_seen(handle):
+                return
+            _set_shutdown_seen(handle)
+            if handle is not self._player:
+                return
+            # Mid-build the mark fails the build's publish, and the builder
+            # terminates it once it has stopped writing to it.
+            building = handle is self._mpv_building
+        if building:
+            log.warning("mpv shut down while it was being built")
             return
         log.info("mpv shutdown event received")
         # Only flip the flag here; the real teardown does network I/O and
@@ -1817,7 +2100,7 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         # landing right after a user-close can't build the new instance
         # while this one is still tearing down.
         self._terminate_thread = Thread(
-            target=self._terminate_mpv, args=(self._player,), daemon=True
+            target=self._terminate_mpv, args=(handle,), daemon=True
         )
         self._terminate_thread.start()
 
@@ -2242,10 +2525,44 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         the intro on open with no input at all. The exemption already exists
         for seeks the UI makes; the resume simply never claimed it, and
         keeping the claim next to the seek is what stops the two drifting.
+
+        **`last_seek` is set BEFORE the seek, and moving it below is a
+        regression, not a tidy-up.** A review asked for exactly that, so that
+        a resume which never happened is not recorded as a position reached.
+        It is `None` for the first item of a session, and the stop report
+        reads `int((self.last_seek or 0) * 10000000)`
+        (`player_reporting.py:643`) -- so a failed resume would report
+        position ZERO and destroy the user's place. Reporting the position
+        they asked to return to is the lesser wrong, and surfacing the failure
+        to them is the real fix (todo 17).
+        Pinned by `TestAFailedResumeStillReportsItsPosition`.
         """
         self.last_seek = offset
         self._last_ui_seek_time = time.time()
-        self._player.playback_time = offset
+        # A command, not `self._player.playback_time = offset`: a property
+        # write python-mpv cannot deliver is caught by its own `__setattr__`
+        # and becomes a plain Python attribute, which wins every later read
+        # for the life of the process (#761, #765). Playback dying between the
+        # duration gate and here is the window, and the stale position the
+        # shadow reports makes `_check_stalled_finish` advance the queue.
+        try:
+            # **`str`, not the float.** mpv's `set` command takes its value as
+            # a string: python-mpv coerces one for you (`_mpv_coax_proptype`)
+            # and python-mpv-jsonipc puts the raw JSON on the socket, where a
+            # number comes back `MPVError: invalid parameter` -- measured on
+            # both backends against mpv 0.41. So the float form worked on
+            # libmpv and silently did nothing on the external backend, where
+            # the `except` below turned it into a resume that never happened
+            # (docs/mpv-backends.md section 1).
+            self._player.command("set", "playback-time", str(offset))
+        except Exception:
+            # Broader than _mpv_errors on purpose: with nothing loaded this is
+            # a bare `SystemError` (-12), which is in neither backend's error
+            # tuple. Swallowed rather than allowed out, because it runs in the
+            # tail of _play_media -- a resume that could not be applied is the
+            # old position, which the next timeline tick corrects, where a
+            # half-finished start skips send_timeline_initial and the rest.
+            log.debug("Could not apply the resume offset.", exc_info=True)
 
     def timeline_handle(self):
         if self.timeline_trigger:
@@ -2968,6 +3285,21 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
                 # hand mpv a file only to stop it a moment later.
                 loaded = False
             else:
+                # Held paused until the start is finished; the unconditional
+                # set_paused() at the end of this method releases it. mpv
+                # plays from file-loaded, and everything after the wait --
+                # external subtitle fetches, the resume seek -- used to run
+                # under the loading screen with the film already going (#785).
+                #
+                # Video only (Izzie): audio has no loading screen to hide, and
+                # a held track is a delay people listening hear. `video`, not
+                # self._video, for the reason the loop-file write above gives.
+                if not _item_is_audio(video):
+                    try:
+                        self._player.pause = True
+                    except _mpv_errors:
+                        log.debug("could not hold the load paused",
+                                  exc_info=True)
                 self._player.play(self.url)
                 loaded = wait_property(
                     self._player,
@@ -3070,7 +3402,7 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         self._play_epoch += 1
         self.is_in_intro = False
         self.external_subtitles = {}
-        self.external_subtitles_rev = {}
+        self._pending_subs = {}
 
         self.upd_player_hide()
         # The remembered track is applied in play(), before the url: doing it
@@ -3092,6 +3424,11 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         else:
             self.send_timeline()
 
+        # Loading ends here, and push_playstate stops holding back: the
+        # set_paused below (SyncPlay's play_done pauses through the same call)
+        # is the first playstate this start reports. play()'s finally
+        # clears it again for every other way out.
+        self._start_in_progress = False
         if self.syncplay.is_enabled():
             self.set_speed(1)
             self.syncplay.play_done()
@@ -3159,6 +3496,43 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         if settings.stop_cmd:
             os.system(settings.stop_cmd)
 
+    # stop_cmd is play_cmd's pair: once per announced playback, whatever ends
+    # it, and never when nothing was playing (owner, 2026-10-17). Every start
+    # path calls these two around play(), and every end takes the debt once
+    # through _take_stop_owed -- most through _end_playback.
+
+    def playback_starting(self):
+        """Before a new playback's play(). A start over current playback is
+        a hand-over -- the end stays owed and is paid when the new playback
+        ends -- unless ``stop_cmd_on_replace`` asks for the old one's end
+        first."""
+        if settings.stop_cmd_on_replace and self._take_stop_owed():
+            self.exec_stop_cmd()
+        if settings.pre_media_cmd:
+            os.system(settings.pre_media_cmd)
+
+    def playback_started(self):
+        """After a new playback's play(). Owes an end only if something is
+        playing: a start that failed has already ended."""
+        if self._video is not None:
+            with _STOP_OWED_LOCK:
+                self._stop_owed = True
+        if settings.play_cmd:
+            os.system(settings.play_cmd)
+
+    def _take_stop_owed(self):
+        """True once per announced playback: the caller runs stop_cmd."""
+        with _STOP_OWED_LOCK:
+            owed, self._stop_owed = self._stop_owed, False
+        return owed
+
+    def _end_playback(self):
+        """Drop the playing video. Every place playback ends by dropping it
+        goes through here, so a new one cannot miss the hook. Returns whether
+        stop_cmd is owed; the caller runs it where its teardown allows."""
+        self._video = None
+        return self._take_stop_owed()
+
     def _release_syncplay(self):
         """Stopping playback while in a SyncPlay group: halt, or leave.
 
@@ -3207,16 +3581,18 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
 
         local_video = self._video
         if not local_video or not self._mpv_alive:
-            self.exec_stop_cmd()
+            if self._take_stop_owed():
+                self.exec_stop_cmd()
             return
 
         try:
             if self._player.playback_abort:
-                self.exec_stop_cmd()
+                if self._take_stop_owed():
+                    self.exec_stop_cmd()
                 return
         except _mpv_errors:
+            # Takes the debt itself, and runs the hook on the action thread.
             self._handle_mpv_disconnect()
-            self.exec_stop_cmd()
             return
 
         log.info("PlayerManager::stop stopping playback of %s" % local_video)
@@ -3224,7 +3600,7 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         self.should_send_timeline = False
         options = self.get_timeline_options(video=local_video)
         self.set_paused(False)
-        self._video = None
+        owed = self._end_playback()
         self._player.command("stop")
         # After the stop, never before it: see clear_media_title.
         self.clear_media_title()
@@ -3238,8 +3614,10 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         if local_video.client is None and hasattr(local_video,
                                                   "record_offline_progress"):
             local_video.record_offline_progress(options.get("PositionTicks"))
-        self.send_timeline_stopped(options=options, client=local_video.client)
-        self.exec_stop_cmd()
+        self.send_timeline_stopped(options=options, client=local_video.client,
+                                   stopped=local_video)
+        if owed:
+            self.exec_stop_cmd()
 
         if self.trickplay:
             self.trickplay.clear()
@@ -3501,6 +3879,9 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
     #: default; `__init__` still sets the instance attribute.
     _hud_generation = 0
     _aspect_pristine = _UNSET
+    #: A playback was announced (play_cmd) and its end (stop_cmd) has not
+    #: run yet. See playback_started.
+    _stop_owed = False
 
     #: The gear menu's Auto row, in mpv's own spelling. It arrives as the
     #: property VALUE, not as None, and it means "no force" -- storing it
@@ -3855,6 +4236,39 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             self.pause_ignore = False
             return
 
+        # A network stream mpv saw fail, that ended far from its end, did
+        # not finish: the server stopped answering mid-item and mpv ran out
+        # of stream --
+        # HLS skips every failed segment to the end of the playlist in a
+        # fraction of a second (#783). Checked before the watched mark and
+        # the advance: in a queue `eof-reached` fires for this too, and
+        # _finished_at_eof takes that alone as a finish. No reload of our
+        # own (Izzie, 2026-09-28: retries mess with the hot path).
+        position = self._stream_interrupted_at(video)
+        if position is not None:
+            log.warning("PlayerManager::finished_callback stream ended at "
+                        "%.0fs, far from the end: interrupted, not finished",
+                        position)
+            if self.syncplay.is_enabled():
+                self._release_syncplay()
+            # Back to the page it was played from, which says Resume at
+            # this position (the stop report patches it), with the reason
+            # as its status.
+            self._notify_load_error(
+                video, _("The server stopped sending it partway through."),
+                timed_out=False, owns_window=False)
+            # The position measured above, not get_timeline_options' own:
+            # mpv has no playback_time once the stream is gone, and the
+            # not-finished branch there reads that as 0 -- wiping the resume
+            # point this exists to keep.
+            options = self.get_timeline_options(video=video)
+            if options is not None:
+                options["PositionTicks"] = int(position * 10000000)
+            self.send_timeline_stopped(False, options=options)
+            self._unload_ended(video)
+            self.pause_ignore = False
+            return
+
         # Only mark played on a genuine end-of-file. An errored/aborted stream
         # (playback-abort far from the end) must not be recorded as watched.
         if settings.force_set_played and self._finished_at_eof(video):
@@ -3904,39 +4318,97 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
 
             log.info("PlayerManager::finished_callback reached end")
             self.send_timeline_stopped(True)
-            # The queue is done — drop the finished video and unload it.
-            # Leaving _video set kept the app looking "active", so once the
-            # browser re-loaded its background image (which clears
-            # playback-abort) the next timeline tick reported the *finished*
-            # item as playing again and the UI bounced back to the player,
-            # showing the ended video paused.
-            self.should_send_timeline = False
-            self._video = None
-            # _mpv_alive first, and not merely the try/except. Closing the
-            # window makes mpv end the file AND shut down, so this callback
-            # (queued by end-file) runs on the action thread while
-            # _on_shutdown_event's terminate thread is inside
-            # player.terminate(). On the external backend the command is a
-            # socket write and the race surfaces as BrokenPipeError, which
-            # _mpv_errors catches; on in-process libmpv the handle has been
-            # freed underneath us and the command is a use-after-free, which
-            # is a SIGSEGV no except clause can see. _terminate_mpv clears
-            # this flag before it calls terminate(), so checking it is what
-            # closes the window. Found by tests/e2e/test_mpv_reopen.
-            if self._mpv_alive:
-                try:
-                    self._player.command("stop")
-                except _mpv_errors:
-                    self._handle_mpv_disconnect()
-                # The queue ended on its own, so nothing else will put the
-                # title back. After the stop: see clear_media_title.
-                self.clear_media_title()
-            # Before releasing the stream, not after: this is the browser's
-            # cue to come back, and the release is a blocking round trip that
-            # the library screen has no reason to wait behind.
-            self.push_playstate(stopped=True)
-            self.release_stream(video)
+            self._unload_ended(video)
         self.pause_ignore = False
+
+    def _stream_interrupted_at(self, video):
+        """Where a network stream stopped, if mpv saw it fail and it ended
+        far from its end; None for a finish, a local file, or a length or
+        position we cannot name.
+
+        **Only a stream mpv saw fail** (`stream_failed`, Izzie 2026-09-28):
+        a file whose runtime metadata overstates its length -- a VBR MP3
+        with no length header, a recording cut short -- ends cleanly far
+        from the server's end, and is a finish. A failure line in a wording
+        we do not recognise also reads as a finish, the pre-#783 behaviour.
+
+        The same margin as `_finished_at_eof` (95%, or within 10 s), read
+        from the position alone -- not `_reached_eof`, which a stream that
+        failed its way to the end sets too."""
+        if getattr(video, "client", None) is None:
+            return None                    # offline: nothing to lose
+        try:
+            from .sync.offline_media import OfflineVideo
+            if isinstance(video, OfflineVideo):
+                return None                # a downloaded file, not a stream
+        except Exception:
+            pass
+        if not stream_failed():
+            return None
+        duration = video.get_duration()
+        if not duration:
+            return None
+        # 0 is "never measured" (a clip shorter than a progress tick, or a
+        # session whose reports were held), not "stopped at the start": a
+        # genuine finish must not be read as a failure for want of a tick.
+        position = self._last_playback_position or 0
+        live = None
+        # `_mpv_alive` first, not only the try: this also runs when the
+        # window closes or an idle quit ends the file, and on in-process
+        # libmpv a read of a terminated handle is a use-after-free -- a
+        # SIGSEGV no except sees (see _unload_ended; test_realmpv_smoke's
+        # idle-quit test crashed on exactly this).
+        if self._mpv_alive:
+            try:
+                # mpv still holds the file at EOF in a queue (keep_open),
+                # and then its own clock is the freshest reading there is.
+                live = self._player.playback_time
+            except Exception:
+                live = None
+        if live is not None:
+            position = max(position, live)
+        if not position:
+            return None
+        if position >= duration * 0.95 or duration - position <= 10:
+            return None
+        return position
+
+    def _unload_ended(self, video):
+        """Drop a video whose playback is over and hand the window back."""
+        # The queue is done — drop the finished video and unload it.
+        # Leaving _video set kept the app looking "active", so once the
+        # browser re-loaded its background image (which clears
+        # playback-abort) the next timeline tick reported the *finished*
+        # item as playing again and the UI bounced back to the player,
+        # showing the ended video paused.
+        self.should_send_timeline = False
+        owed = self._end_playback()
+        # _mpv_alive first, and not merely the try/except. Closing the
+        # window makes mpv end the file AND shut down, so this callback
+        # (queued by end-file) runs on the action thread while
+        # _on_shutdown_event's terminate thread is inside
+        # player.terminate(). On the external backend the command is a
+        # socket write and the race surfaces as BrokenPipeError, which
+        # _mpv_errors catches; on in-process libmpv the handle has been
+        # freed underneath us and the command is a use-after-free, which
+        # is a SIGSEGV no except clause can see. _terminate_mpv clears
+        # this flag before it calls terminate(), so checking it is what
+        # closes the window. Found by tests/e2e/test_mpv_reopen.
+        if self._mpv_alive:
+            try:
+                self._player.command("stop")
+            except _mpv_errors:
+                self._handle_mpv_disconnect()
+            # The queue ended on its own, so nothing else will put the
+            # title back. After the stop: see clear_media_title.
+            self.clear_media_title()
+        # Before releasing the stream, not after: this is the browser's
+        # cue to come back, and the release is a blocking round trip that
+        # the library screen has no reason to wait behind.
+        self.push_playstate(stopped=True)
+        self.release_stream(video)
+        if owed:
+            self.exec_stop_cmd()
 
     @synchronous("_lock")
     def watched_skip(self):
@@ -4084,24 +4556,26 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
     @synchronous("_lock")
     def get_queue(self):
         """The full queue for the browser's queue display: each entry's item id
-        + PlaylistItemId, plus which one is playing."""
+        + PlaylistItemId, which one is playing, and the queue's revision."""
         video = self._video
         if video is None:
-            return {"items": [], "current_id": None}
+            return {"items": [], "current_id": None, "queue_rev": None}
+        m = video.parent
         return {
             "items": [{"id": q.get("Id"),
                        "playlist_item_id": q.get("PlaylistItemId")}
-                      for q in video.parent.queue if q.get("Id")],
+                      for q in m.queue if q.get("Id")],
             "current_id": video.item_id,
+            "queue_rev": m.queue_rev,
         }
 
     def _publish_queue(self, m, new_queue, current_pid):
         """Publish a rebuilt queue and re-point seq/has_next/has_prev at the
         still-playing track. Never mutate the queue in place — the finished
         callback reads queue/seq/has_next lock-free on other threads."""
-        m.queue = new_queue  # atomic publish first
-        m.seq = next((i for i, q in enumerate(new_queue)
-                      if q.get("PlaylistItemId") == current_pid), 0)
+        m.publish_queue(new_queue, next(
+            (i for i, q in enumerate(new_queue)
+             if q.get("PlaylistItemId") == current_pid), 0))
         m.has_next = m.seq < len(new_queue) - 1
         m.has_prev = m.seq > 0
 
@@ -4119,6 +4593,33 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         new_queue = [q for q in m.queue
                      if q.get("PlaylistItemId") not in drop]
         self._publish_queue(m, new_queue, current_pid)
+        return True
+
+    @synchronous("_lock")
+    def replace_queue_locked(self, media, sp_items, seq):
+        """``media.replace_queue`` under the player lock, for SyncPlay's queue
+        update. It writes the queue and seq as two stores, and the readers
+        that take this lock (get_queue, queue_reorder, queue_remove_many) read
+        them as a pair. Accepted, not covered: the progress report reads the
+        pair under ``_tl_lock`` only (owner, 2026-10-17)."""
+        return media.replace_queue(sp_items, seq)
+
+    @synchronous("_lock")
+    def queue_shuffle_upcoming(self):
+        """Shuffle the entries after the playing one; the playing entry and
+        everything before it stay put. Decided here, from what is playing
+        now: the queue page's own copy of the playing entry went stale on
+        the first track change. False when fewer than two are left."""
+        video = self._video
+        if video is None:
+            return False
+        m = video.parent
+        upcoming = list(m.queue[m.seq + 1:])
+        if len(upcoming) < 2:
+            return False
+        random.shuffle(upcoming)
+        current_pid = m.queue[m.seq].get("PlaylistItemId")
+        self._publish_queue(m, m.queue[:m.seq + 1] + upcoming, current_pid)
         return True
 
     @synchronous("_lock")
@@ -4221,7 +4722,8 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         except Exception:
             log.error("on_load_start handler failed.", exc_info=True)
 
-    def _notify_load_error(self, video, detail, timed_out: bool):
+    def _notify_load_error(self, video, detail, timed_out: bool,
+                           owns_window=None):
         """Report a failed start to the UI, with what a retry could change.
 
         ``can_transcode`` gates the "retry with transcode" option: it's only
@@ -4238,6 +4740,8 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
                 "detail": detail,
                 "timed_out": timed_out,
                 "can_transcode": not already_transcoding,
+                **({} if owns_window is None
+                   else {"owns_window": owns_window}),
             })
         except Exception:
             log.error("on_load_error handler failed.", exc_info=True)
@@ -4470,25 +4974,69 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
                         exc_info=True)
 
     def _ensure_external_sub(self, sub_id: int):
-        """mpv track id for an external subtitle, loading it if needed WITHOUT
-        disturbing the primary selection (sub_add ``auto``, unlike
-        load_external_sub's implicit select). Returns None if it can't load."""
+        """mpv track id for a loaded external subtitle. Otherwise starts the
+        load and returns None; the load applies the secondary when it lands."""
         if sub_id in self.external_subtitles:
             return self.external_subtitles[sub_id]
+        self._add_external_sub(sub_id)
+        return None
+
+    def _add_external_sub(self, sub_id: int):
+        """Hand mpv a sidecar without waiting for it, selecting nothing.
+
+        Never a synchronous ``sub_add``: the server answers an embedded
+        sidecar only after extracting every subtitle stream of the file, which
+        can take minutes, and the add held a playback start paused on its
+        first frame, under ``_lock``, for all of it (docs/track-selection.md
+        section 7). What the sidecar is for is decided when it lands, in
+        _external_sub_added. Not @synchronous -- always called under _lock."""
+        video = self._video
+        url = (getattr(video, "subtitle_url", None) or {}).get(sub_id)
+        if url is None or sub_id in self._pending_subs:
+            return
+        epoch = self._play_epoch
+        self._pending_subs[sub_id] = epoch
+
+        def landed(error, result):
+            # mpv's event thread: player work here races _lock. Queue it.
+            self.put_task(self._external_sub_added, epoch, sub_id, url, error)
+
+        if settings.log_decisions:
+            log.info("Load External Subtitle: {0}".format(url))
         try:
-            sub_url = self._video.subtitle_url[sub_id]
-        except (KeyError, AttributeError):
-            return None
-        try:
-            self._player.sub_add(sub_url, "auto")
-        except (SystemError,) + _mpv_errors:
-            log.info("PlayerManager::could not load external secondary subtitle")
-            return None
-        track = self._external_track_id(sub_url)
-        if track is not None:
-            self.external_subtitles[sub_id] = track
-            self.external_subtitles_rev[track] = sub_id
-        return track
+            self._player.command_async("sub-add", url, "auto",
+                                       callback=landed)
+        except Exception:
+            self._pending_subs.pop(sub_id, None)
+            log.warning("PlayerManager::could not load external subtitle %s",
+                        sub_id, exc_info=True)
+
+    @synchronous("_lock")
+    def _external_sub_added(self, epoch, sub_id, url, error):
+        """A sidecar load finished. Selected only if it is still wanted: the
+        user may have picked something else while it loaded."""
+        # A later play() reset the maps and owns them; mpv aborts an add
+        # still pending at loadfile anyway, so this is normally an error.
+        if epoch != self._play_epoch:
+            return
+        self._pending_subs.pop(sub_id, None)
+        if error is not None:
+            log.warning("PlayerManager::external subtitle %s did not load: %s",
+                        sub_id, error)
+            return
+        track = self._external_track_id(url)
+        if track is None:
+            log.warning("PlayerManager::external subtitle %s loaded but is "
+                        "not in mpv's track list", sub_id)
+            return
+        self.external_subtitles[sub_id] = track
+        video = self._video
+        if video is None:
+            return
+        if video.sid == sub_id:
+            self._player.sub = track
+        if getattr(video, "secondary_sid", None) == sub_id:
+            self._apply_secondary_subtitle()
 
     def _external_track_id(self, sub_url: str):
         """The mpv track id of a just-added external subtitle, matched back by
@@ -4535,16 +5083,11 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
     def load_external_sub(self, sub_id: int):
         if sub_id in self.external_subtitles:
             self._player.sub = self.external_subtitles[sub_id]
-        else:
-            try:
-                sub_url = self._video.subtitle_url[sub_id]
-                if settings.log_decisions:
-                    log.info("Load External Subtitle: {0}".format(sub_url))
-                self._player.sub_add(sub_url)
-                self.external_subtitles[sub_id] = self._player.sub
-                self.external_subtitles_rev[self._player.sub] = sub_id
-            except SystemError:
-                log.info("PlayerManager::could not load external subtitle")
+            return
+        # Nothing until it lands -- not mpv's own default track, which is a
+        # subtitle the user did not pick.
+        self._player.sub = "no"
+        self._add_external_sub(sub_id)
 
 
 
@@ -4568,8 +5111,12 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             self._player.pause = value
         self.push_playstate()
 
-    @synchronous("_lock")
     def script_message(self, command, *args):
+        # No `_lock`: one mpv command, and the lock is held for a whole
+        # playback start. The browser reaches this from inside on_playstate
+        # (on_browse_leave/enter -> enable_osc), so waiting here stalled the
+        # delivering thread and let a later playstate overtake the handoff
+        # (the jsonipc HUD flap, and the shape of a deadlock).
         if not self._mpv_alive:
             return
         try:
@@ -4685,14 +5232,13 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
 
     def _ensure_mpv(self):
         """Re-create the mpv process if it is not running — closed by the user,
-        crashed, or quit while idle (mpv_idle_quit). Called by the play path so
-        a cast/remote Play transparently re-opens a fresh window. There is no
-        local input while the window is gone, so play() is the only re-open
-        trigger."""
+        crashed, or quit while idle (mpv_idle_quit). The play path's way in,
+        so a cast/remote Play transparently re-opens a fresh window; the tray
+        and the OSD menu come in through `set_browse_window` and
+        `force_window`. Every re-open goes through `_reopen_mpv`."""
         if not self._mpv_alive:
             wlog.info("mpv is not running; re-creating it for playback")
-            self._idle_quit = False
-            self._init_mpv()
+            self._reopen_mpv()
 
     @synchronous("_lock")
     def idle_quit(self, reason="Idle timeout reached"):
@@ -4721,11 +5267,10 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         wlog.info("QUIT: %s (video=%d mpvtk=%d)", reason,
                   getattr(self, "_video", None) is not None,
                   bool(getattr(self, "mpvtk_active", False)))
-        self._idle_quit = True
         self.should_send_timeline = False
         player = self._player
         self._teardown_player()
-        self._mpv_alive = False
+        self._mark_mpv_dead()
         self._terminate_thread = Thread(
             target=self._terminate_mpv, args=(player,), daemon=True
         )
@@ -4736,14 +5281,48 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         # on_mpv_terminated, fired at the end of _terminate_mpv.
         self._notify_mpv_gone()
 
+    def _on_ipc_closed(self, handle):
+        """The external mpv's socket closed. B7.
+
+        mpv's "shutdown" event is not guaranteed to reach an IPC client
+        before the socket goes: measured, a window closed after a download or
+        a playback delivered none, and nothing else told the app, which then
+        stayed up with no window (and, without a tray, unreachable). The
+        socket closing is the one certain signal, so it runs the handle's own
+        "shutdown" handlers -- the player's and the in-window browser's -- if
+        the event did not. Directly, not through the library's event thread:
+        that thread is stopped as soon as this returns.
+
+        Not for a handle that has already been replaced, or once the event
+        itself arrived. Our own terminate() reaches here too -- the library
+        calls quit_callback for every close, and nothing it passes tells the
+        two apart -- so every close of ours marks the handle first
+        (_mark_own_close), and only an outside close runs the handlers.
+        """
+        if handle is not self._player:
+            return
+        if _shutdown_seen(handle):
+            return
+        log.info("mpv's socket closed without a shutdown event; treating it "
+                 "as one")
+        for callback in list(getattr(handle, "event_bindings", {})
+                             .get("shutdown", ())):
+            try:
+                callback(None)
+            except Exception:
+                log.debug("a shutdown handler raised", exc_info=True)
+
     def _handle_mpv_disconnect(self):
-        if not self._mpv_alive:
+        if not self._mark_mpv_dead():
             return
         wlog.info("connection LOST; dead until the next play")
-        self._mpv_alive = False
         self.should_send_timeline = False
         video = self._video
-        self._video = None
+        if self._end_playback():
+            # Not inline: this is reached from any thread, often one holding
+            # the player lock. _handle_mpv_shutdown no longer runs for our own
+            # close (_mark_own_close), so this is the lost connection's hook.
+            self.put_task(self.exec_stop_cmd)
         # If we spawned this (now unresponsive) mpv, make sure it's gone —
         # otherwise the next play() starts a second instance on top of a
         # possibly still-running one. The next re-open joins this thread (see
@@ -4766,23 +5345,21 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
     # casts and key handling.
     def _handle_mpv_shutdown(self):
         video = self._video
+        owed = self._end_playback()
         if video:
-            self._video = None
             Thread(
                 target=self._report_stopped_offline, args=(video,), daemon=True
             ).start()
-        self.exec_stop_cmd()
+        if owed:
+            self.exec_stop_cmd()
 
 
     def _terminate_mpv(self, player=None):
         wlog.info("terminating the mpv instance")
         if player is None:
             player = self._player
-        # Only mark dead if this is still the current instance. A terminate of
-        # a superseded player that finishes after a re-open must not flip the
-        # freshly-created player to dead.
-        if player is self._player:
-            self._mpv_alive = False
+        self._mark_mpv_dead(player)
+        _mark_own_close(player)
         try:
             player.terminate()
         except Exception:
@@ -4812,6 +5389,7 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         # would keep showing the session as playing.
         self._reporter.stop()
         if is_using_ext_mpv:
+            _mark_own_close(self._player)
             self._player.terminate()
 
         if self.trickplay:
@@ -4906,7 +5484,15 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             try:
                 self._player.osd_border_style = border_style or "outline-and-shadow"
             except Exception:
-                pass  # Older mpv that lacks the property; nothing to restore.
+                # NOT the absent-property case, which is what this comment
+                # used to claim: on an mpv without osd-border-style the write
+                # does not raise at all. python-mpv absorbed it into a Python
+                # attribute -- which get_osd_settings above then read back as
+                # a border style this mpv does not have -- and mpv_guard now
+                # records the refusal and returns. The name is in
+                # _harness.ALLOWED_REFUSED_WRITES because of this site. What
+                # is left for this handler is a value mpv rejects.
+                pass
         except _mpv_errors:
             self._handle_mpv_disconnect()
 
@@ -4935,9 +5521,9 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             # So this is the whole of what "No player controls" and the
             # library browser can say to an OSC that is not ours.
             #
-            # The idle logo goes unconditionally, in both directions and
-            # from _init_mpv -- it has to land BEFORE the OSC's first draw,
-            # not merely before the library appears. Once a fork has drawn
+            # The idle logo goes unconditionally, in both directions -- it
+            # has to land BEFORE the OSC's first draw, not merely before the
+            # library appears (_init_mpv's `script-opts` is what does that). Once a fork has drawn
             # it, asking again does nothing: ModernZ parks it on a second
             # overlay that its hide path never wipes, so the mpv logo sits
             # over the library for the rest of the session (measured: an

@@ -6,11 +6,11 @@ no file loaded; playback needs the same window back, at the size the user left
 it, without mpv helpfully resizing it to each video.
 
 **Three calls leave this module, and they are real coupling to the player's
-lifecycle.** ``set_browse_window`` and ``force_window`` can call ``_init_mpv``
+lifecycle.** ``set_browse_window`` and ``force_window`` can call ``_reopen_mpv``
 -- taking the window back may mean building a new mpv, because a version that
 cannot give up its window on request has to be restarted instead (see
-``runtime_force_window_works``). ``set_browse_window`` also calls
-``idle_quit``, which is the one outbound call that takes ``_lock``.
+``runtime_force_window_works``). Both take ``_lock`` that way, and so does
+``set_browse_window``'s call to ``idle_quit``.
 
 **Fullscreen is here and it is ``_lock``-synchronized**, unlike everything
 else in this module. It is a window property, so it belongs here, but the
@@ -22,6 +22,7 @@ Before editing this file, read ``docs/mpv-backends.md``.
 
 import logging
 import sys
+import threading
 from typing import TYPE_CHECKING, Any, Optional
 
 from .conf import settings
@@ -100,7 +101,7 @@ class WindowMixin:
         # Provided by siblings on the composed PlayerManager. Four, and the
         # count is the point: if it grows, the window concern is drifting back
         # into the lifecycle it was separated from.
-        def _init_mpv(self) -> None: ...
+        def _reopen_mpv(self) -> bool: ...
 
         # Grown deliberately, for `apply_browser_fullscreen`: "is the library
         # on screen" is a question about what is PLAYING, which this mixin
@@ -124,6 +125,13 @@ class WindowMixin:
     #: mpv's ``--target-colorspace-hint``, spelled once. Both backends expose
     #: options as attributes with the dashes turned into underscores.
     _COLORSPACE_HINT = "target_colorspace_hint"
+    #: Makes each park or restore one step. A stop parks from two threads at
+    #: once (the browser's on_browse_enter and stop_to_browser), and a second
+    #: park that reads the first one's "no" saves it as the user's value --
+    #: HDR off until restart (#771). A leaf lock: nothing is taken under it.
+    #: Class level so partially-built managers (_init_mpv, test doubles) have
+    #: it too.
+    _colorspace_hint_lock = threading.Lock()
 
     def clear_media_title(self):
         """Put the window title back to the app's own, playback being over.
@@ -176,19 +184,20 @@ class WindowMixin:
         (built without gpu-next, or too old) — the read is how we find out.
         Derivation: ``docs/mpv-backends.md`` §11.
         """
-        if getattr(self, "_colorspace_hint_suspended", False):
-            return
-        if not self._mpv_alive:
-            return
-        try:
-            saved = getattr(self._player, self._COLORSPACE_HINT)
-            setattr(self._player, self._COLORSPACE_HINT, "no")
-        except Exception:
-            wlog.debug("this mpv will not take %s", self._COLORSPACE_HINT,
-                       exc_info=True)
-            return
-        self._colorspace_hint = saved
-        self._colorspace_hint_suspended = True
+        with self._colorspace_hint_lock:
+            if getattr(self, "_colorspace_hint_suspended", False):
+                return
+            if not self._mpv_alive:
+                return
+            try:
+                saved = getattr(self._player, self._COLORSPACE_HINT)
+                setattr(self._player, self._COLORSPACE_HINT, "no")
+            except Exception:
+                wlog.debug("this mpv will not take %s",
+                           self._COLORSPACE_HINT, exc_info=True)
+                return
+            self._colorspace_hint = saved
+            self._colorspace_hint_suspended = True
         wlog.info("colorspace hint parked at no (was %r) <- %s",
                   saved, _caller())
 
@@ -205,17 +214,19 @@ class WindowMixin:
         The flag is cleared only once mpv has taken the value, so a write that
         fails is retried by the next start rather than silently left parked.
         """
-        if not getattr(self, "_colorspace_hint_suspended", False):
-            return
-        if not self._mpv_alive:
-            return
-        try:
-            setattr(self._player, self._COLORSPACE_HINT, self._colorspace_hint)
-        except Exception:
-            wlog.debug("could not restore %s", self._COLORSPACE_HINT,
-                       exc_info=True)
-            return
-        self._colorspace_hint_suspended = False
+        with self._colorspace_hint_lock:
+            if not getattr(self, "_colorspace_hint_suspended", False):
+                return
+            if not self._mpv_alive:
+                return
+            try:
+                setattr(self._player, self._COLORSPACE_HINT,
+                        self._colorspace_hint)
+            except Exception:
+                wlog.debug("could not restore %s", self._COLORSPACE_HINT,
+                           exc_info=True)
+                return
+            self._colorspace_hint_suspended = False
         wlog.info("colorspace hint restored to %r <- %s",
                   self._colorspace_hint, _caller())
 
@@ -401,7 +412,6 @@ class WindowMixin:
         settings precisely because people want different answers for the
         two."""
         self._player.fs = enabled
-        self.fullscreen_disable = not enabled
         if not persist:
             return
         # `_library_showing()`, not `_video is not None`: music keeps
@@ -409,7 +419,16 @@ class WindowMixin:
         # track played was persisted as the VIDEO preference -- which also
         # arms auto-fullscreen for the next film, or turns it off, without
         # the user touching a video setting.
-        key = "browser_fullscreen" if self._library_showing() else "fullscreen"
+        library = self._library_showing()
+        if not (library and self.mpvtk_active):
+            # Below the gate: the user's intent for films, read at the next
+            # start (`_play_media`). Not from the library UI: written there it
+            # turned auto-fullscreen off for every film after (item 17). With
+            # no library UI (CLI mode) mpv's idle window IS the player, so it
+            # counts there (Izzie, 2026-09-28: "Yes, film's choice there").
+            # The update notice leaving fullscreen is not it.
+            self.fullscreen_disable = not enabled
+        key = "browser_fullscreen" if library else "fullscreen"
         if getattr(settings, key) == enabled:
             return
         setattr(settings, key, enabled)
@@ -663,7 +682,10 @@ class WindowMixin:
         Differs from force_window() (used by the OSD menu) in two ways the
         browser needs: no Jellyfin logo splash (the browser paints its own
         background) and free resizing (keepaspect-window=no, like the mpvtk
-        demo) so the window doesn't snap to a media aspect ratio."""
+        demo) so the window doesn't snap to a media aspect ratio.
+
+        Returns False when it declined: mpv had to be built, and a video
+        started while this waited for it. None otherwise."""
         from .player import _mpv_errors
 
         # getattr throughout: a trace that raises is worse than no trace, and
@@ -685,7 +707,14 @@ class WindowMixin:
             # flag immediately after a minimize -- which is what an
             # unexplained blank re-open looks like from here.
             wlog.info("browse=on with no mpv: building a new one")
-            self._init_mpv()
+            if not self._reopen_mpv():
+                return      # asked for from inside its own build
+            if not self._library_showing():
+                # A video started while this waited for the build, and it
+                # keeps the window. docs/mpv-backends.md section 8.
+                wlog.info("browse=on declined: a video started meanwhile "
+                          "<- %s", _caller())
+                return False
         release_failed = False
         try:
             if enabled:
@@ -1025,8 +1054,18 @@ class WindowMixin:
         if not self._mpv_alive:
             if not enabled:
                 return
-            log.info("mpv is dead, reinitializing for menu window")
-            self._init_mpv()
+            wlog.info("menu window with no mpv: building a new one <- %s",
+                      _caller())
+            if not self._reopen_mpv():
+                return      # asked for from inside its own build
+            try:
+                if not self._player.playback_abort:
+                    # A video started while this waited for the build: the
+                    # menu opens over it. docs/mpv-backends.md section 8.
+                    return
+            except _mpv_errors:
+                self._handle_mpv_disconnect()
+                return
         try:
             if enabled:
                 self._player.force_window = True

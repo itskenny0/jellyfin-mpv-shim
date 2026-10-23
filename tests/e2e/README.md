@@ -3,7 +3,7 @@
 Everything else under `tests/` runs against a fake. That is why those suites
 are fast and deterministic, and it is also why a wrong request parameter, a
 DTO field we invented, or a reporting round trip that never closes are all
-invisible to them. `docs/E2E_PLAN.md` has the evidence and the roadmap; this
+invisible to them. `docs/e2e-roadmap.md` has the evidence and the roadmap; this
 file is how to run what exists.
 
 ## Running it
@@ -18,6 +18,68 @@ JMS_E2E_SERVER=http://127.0.0.1:8096 python3 tests/e2e/run_e2e.py
 
 JMS_E2E_SERVER=... python3 tests/e2e/run_e2e.py --backend libmpv
 JMS_E2E_SERVER=... python3 -m unittest tests.e2e.test_playback_advance -v
+```
+
+**Two tiers: light (the default) and the gate (`--gate`).** The light run
+is for running often: the modules in `run_e2e.py:ONE_BACKEND` run on libmpv
+only, and `_PlaybackCase` classes sign in once per class and launch each
+test on a copy of that config. The gate is the release run: heavy tests,
+every module on both backends, a fresh sign-in and launch per test.
+`--manifest` implies `--gate`. A class whose subject is the sign-in itself
+sets `FRESH_LOGIN = True` and signs in every test in both tiers.
+
+**Heavy tests run only when asked.** A class marked `@_e2e.heavy` costs
+minutes of real timers for one property, so a default run skips it and the
+summary names it. `--heavy` runs it, and release mode (`--manifest`) always
+does. The shipped app's sync timers can be shortened for a launch with
+`JMS_TEST_SYNC_TIMERS="settle=5,floor=30,hold=90"` (`sync/manager.py`), which is how
+the reaper test drives a 900 s hold in 90; the real values' arithmetic is
+unit-tested. `_flows.relaunch` carries a test's environment to the next
+launch, so an App started with `env=` keeps it across a restart.
+
+`--durations FILE` keeps every test's timings and the harness's step tally
+(keys sent, time in `move_to`, `login`, ...); `tools/e2e_durations.py FILE`
+says where a run's time went.
+
+Where the light tier's time went, measured 2026-10-06 on a 16-core Linux box
+against the full both-backend run (a shape to compare against, not a
+benchmark): **70.6 → 50.9 min wall**.
+
+| Change | Saved |
+|---|---|
+| ONE_BACKEND: six store/catalog/screen modules on libmpv only | 712 s |
+| Stream-dies-midway cut after one UP at 100 kB/s; play-to-end stops at `duration - 6` | ~240 s |
+| `test_connection_loss` skips the apiclient's 1 s retry sleeps | 119 s |
+| Drop-and-reconnect classes poll health every 4 s, not 10 | ~50 s |
+| `_PlaybackCase` signs in once per process | ~60 s |
+
+On Linux the harness's own steps are a minority of a run; most of it is real
+playback and waits that assert an absence. Launch-to-Home is ~1 s and quit
+from Home ~0.3 s here.
+
+**Before a run, clear playlist litter.** Jellyfin sometimes leaves a
+deleted playlist's folder on disk and the next library scan brings it back,
+so `jms-e2e-*` playlists pile up, push a test's new playlist off the first
+screen of the shelf, and fail every test that opens one. On the server's
+machine, with no run in progress (it signs in as qa-admin):
+
+```sh
+JMS_E2E_SERVER=http://127.0.0.1:8096 python3 tools/e2e_preclean.py \
+    --state <the server's state directory> [-n]
+```
+
+It exits 1 if anything is left.
+
+**Watching a test.** `--watch [SECONDS]` runs on the real display (no Xvfb),
+narrates every input action and pauses SECONDS (default 1) before each;
+`--step` waits for Enter instead. Narration goes to stderr and to
+`$TMPDIR/e2e-watch.txt` -- `tail -f` it in a second terminal beside the
+window. For judging rendering by eye; the real-app modules
+(`test_type_seams_live`, `test_input_live`) are the ones worth watching.
+
+```sh
+JMS_E2E_SERVER=... python3 tests/e2e/run_e2e.py --watch 1.5 --backend libmpv \
+    --module tests.e2e.test_type_seams_live.OneSessionAcrossEveryTypeTest
 ```
 
 `tests/e2e/` has **no `__init__.py`**, so `python3 -m unittest discover tests`
@@ -55,6 +117,7 @@ E1 and E2 exist so far:
 | `test_large_queue` | E1 | a queue too big for one request line (the 414) |
 | `test_connection_loss` | E1 | the server stops answering: gone, token revoked, or a page-in that fails after a screenful drew |
 | `test_audiobooks` | E1+E2 | the server's **audiobook** resume rule (minutes, not percentages — a book under 10 min can hold no position), chapters on a single `.m4b`, folder-level resume across a rip, one book vs several in a folder, where a description comes from, and a real seek/stop round trip through mpv |
+| `test_special_features` | E1+E2 | Special Features and trailers (#759): the counts through `DETAIL_FIELDS`, the list in SortName order with every kind's `ExtraType`, `ExtraType` on an extra fetched by id (the download door's premise), no extra in a library query, season-owned extras, both trailers; an extra and the trailers through the real player. `JMS_E2E_SERVER_ALT` adds the 10.11 leg |
 | `test_books` | E1 | books: no media source / container / size on the DTO, `Path` reaching a non-admin, the three `RunTimeTicks` progress encodings round-tripped, the two audiobook shapes, and a real book downloaded end to end |
 | `test_collections` | E1 | box sets: the toggle's unscoped query, a `collection.xml`'s members against its `ChildCount` of 0, a Series member surviving an untyped listing, and create/add/remove through the gateway |
 | `test_syncplay_playback` | E2 | **the real player in a real group** — stop halts rather than leaves (and leaves when the UI says the SyncPlay menu is unreachable), a halted player is not driven, resume replays the group's content |
@@ -68,7 +131,7 @@ E1 and E2 exist so far:
 | `test_track_selection` | E2 | Jellyfin's stream index vs mpv's track id, in both numbering schemes, and reported back |
 | `test_chapters` | E2 | chapter navigation over a real chaptered container: the #614 dead zone before every boundary, the back-direction grace, and mpv's chapter list against the server's |
 | `test_photos` | E2 | one still is held, an album is a slideshow, and neither inherits the browser's endless display duration |
-| `test_window_resize` | E2 | the window changes size under the UI, down to a size nobody could use |
+| `test_window_live` | E2 | the shipped app's window changes size (reflow, focus kept, too small to use) and keeps two fullscreen preferences |
 | `test_comic_reader` | E2 | the one browser screen the walk cannot open: a comic page is *played*, so the page reaching mpv, `keepaspect`, and `_video` staying None all need a real player |
 
 **E1 runs once, without a display**, because nothing in it imports
@@ -113,6 +176,60 @@ not mean right-click is covered everywhere; see `_interact`.
 `jellyfin_mpv_shim` sees neither.
 
 ## Things that are easy to get wrong
+
+**A module here asserts the property it is named for, or its docstring
+narrows to what is asserted.** Stated once, for all of them, because it was
+broken at three of six modules in one round and each fix restated the rule
+where it had already failed to transfer.
+
+The failure is specific and it is not laziness — it is the one assertion that
+was reachable being mistaken for the one that was meant:
+
+- `assertTrue(label)` where the claim is *which* label. A classifier
+  answering the same word for everything passes.
+- comparing two successes where the claim is that one parameter is inert.
+  Jellyfin answers an unrecognised name exactly as it answers its absence, so
+  a parameter that is honoured answers identically too.
+- observing a return value where the claim is about **what happened before
+  it**. "Refused before the password went out" is not visible in the refusal;
+  an implementation that logs in first and refuses afterwards returns the
+  same thing.
+
+The way out is the same each time. **Find the observable the claim is
+actually about** — it is often on the request rather than the result, or on a
+seam the test can wrap — and **make the assertion fail before trusting it**,
+by mutating the code under test. Where the subject is something nobody here
+can mutate, such as the server, falsify the *control* instead: feed it the
+input that should break it and watch the case go red. Three of the six
+modules whose assertions were made to fail this way were sound; the three
+that were not were all three of that round's findings.
+
+Where no observable exists, narrow the docstring rather than leaving a claim
+nothing checks. And where a fixture can go stale, **fail rather than skip** —
+a skipped module goes quiet without failing, and nobody learns the day it
+happened.
+
+**A whole suite that fails on timing, against a server that answers
+correctly: run the `Optimize database` scheduled task.** Until it has run,
+SQLite has no statistics, picks a bad plan, and **every query whose result
+contains a folder costs ~4s instead of ~0.03s** — Series, Season, BoxSet and
+MusicAlbum alike. Measured 2026-09-11 on a freshly built QA server; running
+the task takes about a second and fixes all of them.
+
+The shape is distinctive enough to recognise without re-deriving it. The cost
+is flat, so one folder and twenty cost the same; it is absent from queries
+returning only leaf items (eight episodes, 10-40ms); `EnableUserData=false`
+removes it entirely; the server bills the time to itself in
+`X-Response-Time-ms`; and it reproduces on every build against the same
+library while never appearing on a server that has been up a while. That last
+part is because the task runs itself within six hours, so this only ever bites
+a server somebody just built.
+
+A series screen asks two such questions in sequence, so it takes ~8.5s to
+arrive, which is what turns a ten-second wait sized for a *repaint* into a
+failure that names the mouse. `stdjflib` now runs the task on spin-up, so a
+server from a current checkout will not show this; a server provisioned some
+other way still can. Do not go looking in the client.
 
 **The two readers sit in different tiers, and it is not arbitrary.** An epub
 page is *drawn* — Pillow makes a bitmap, the browser pushes it like a tile
@@ -344,6 +461,24 @@ epoch, nothing depends on wall-clock time or `hash()`).
 | `One frame` | Test Media | duration rounds to zero; progress bars divide by it |
 | `Bulk *` | — | ~1000 items each: paging, virtual scroll, thumbnail pressure |
 
-Twelve test accounts (password `stdjflib`, except `qa-nopassword`) cover the
-policy paths — `qa-restricted`, `qa-nodownload`, `qa-noplayback`, `qa-kid`,
-`qa-onesession` and the rest. `./stdjflib.py accounts` explains each one.
+Twelve test accounts cover the policy paths — `qa-restricted`,
+`qa-nodownload`, `qa-noplayback`, `qa-kid`, `qa-onesession` and the rest.
+`./stdjflib.py accounts` explains each one.
+
+**Passwords are no longer one constant, and `qa-admin`'s is not guessable.**
+An administrator can install plugins, which is code execution on the host, and
+Jellyfin answers any origin and checks no `Host` header — so a QA server
+sitting on a developer's machine with a known admin password was a way into
+that machine for any page a local browser happened to load. stdjflib now
+randomises `qa-admin`'s password per server state, publishes it in a mode-0600
+file keyed by port (`$TMPDIR/stdjflib-$UID/servers/<port>.json`), and binds to
+127.0.0.1 only. Everybody else is still `stdjflib`, and `qa-nopassword` still
+has none.
+
+Nothing in the suite spells a password: `tests/e2e/_accounts.py:password_for`
+reads that file, and `Session` calls it once its address is known — which
+server is being asked is half the answer, since the filter matrix holds
+sessions to two at once on different ports. A run that cannot see the file
+(the Windows VM reaches the server over the network) passes
+`JMS_E2E_ADMIN_PASSWORD`; the rest resolve from the constants. Serve with
+`--listen 192.168.122.1` to let that VM reach it at all.

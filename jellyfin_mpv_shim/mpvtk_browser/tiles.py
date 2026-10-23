@@ -13,6 +13,7 @@ import logging
 
 
 from ..i18n import _, _p
+from ..extras import is_extra
 from ..utils import launches_as_audio
 from ..mpvtk.widgets import Menu
 from . import components
@@ -143,6 +144,18 @@ class TilesMixin:
     #: all, so the dialog would always be empty (see books.py). A Photo and
     #: a Program are out for the same reason.
     MENU_MEDIA_INFO = PLAYABLE_TYPES | {"Audio", "AudioBook"}
+    MENU_RESUMABLE = PLAYABLE_TYPES | {"AudioBook"}
+
+    #: Types that offer Refresh Metadata. Everything that is a real library
+    #: item, which is the server's own rule: `/Items/{id}/Refresh` takes an
+    #: item id and a Live TV channel or programme is not one.
+    #:
+    #: The Live TV types do not need excluding here -- `_tile_menu_entries`
+    #: returns from its live branch before reaching this -- and they are left
+    #: out anyway, because a set that says what it means survives somebody
+    #: moving the entry.
+    MENU_REFRESH = (MENU_PLAYABLE | MENU_WATCHED
+                    | {"Book", "Photo", "PhotoAlbum", "BoxSet"}) - MENU_LIVE
 
     #: Containers the hover play chip offers, on top of MENU_PLAYABLE and
     #: MENU_LIVE: things whose contents are a queue in the order the grid is
@@ -161,6 +174,16 @@ class TilesMixin:
     def _tile_playable(self, item):
         """Whether a hovered tile gets a play chip. Cheap and pure: this runs
         for every tile of every strip that is built."""
+        if components.virtual_episode_label(item):
+            # An episode the server has no file for. jellyfin-web's card
+            # gates its own overlay play button the same way
+            # (`cardBuilder.js`: Virtual plus a MediaType means no button).
+            #
+            # **One rule, THREE sites**: here, the detail page's Play button,
+            # and `_tile_menu_entries` below. This comment said two and was
+            # wrong, which is how the menu shipped offering Play for a gap --
+            # the N-1-of-N shape arrived at by counting the sites by hand.
+            return False
         t = item.get("Type")
         if t in self.MENU_LIVE or t in self.MENU_PLAYABLE:
             # Photo is deliberately absent from MENU_PLAYABLE, and should
@@ -294,14 +317,19 @@ class TilesMixin:
                             else _("Add to favorites"), "favorite",
                             "favorite"))
             return out
-        if t in self.MENU_PLAYABLE:
+        if t in self.MENU_PLAYABLE and not components.virtual_episode_label(item):
+            # The third site of `_tile_playable`'s rule. Gated on playback
+            # alone, not on the whole menu: Go to Series below is the one
+            # thing there is to do with a gap.
+            #
             # Two entries where there is a position to resume from, as
             # jellyfin-web's card menu has: "Play" now means resume (see
             # _menu_play), so without the second one restarting a
             # part-watched item from a tile became impossible. Only for the
             # single-item types -- a container's Play resolves to a queue and
             # has no one position to carry.
-            pos = (ud.get("PlaybackPositionTicks") or 0) if t in PLAYABLE_TYPES else 0
+            pos = ((ud.get("PlaybackPositionTicks") or 0)
+                   if t in self.MENU_RESUMABLE else 0)
             if pos > 0:
                 out.append((_("Resume"), "play_arrow", "play"))
                 out.append((_("Play from beginning"), "first_page", "restart"))
@@ -358,13 +386,28 @@ class TilesMixin:
             # capitalizes a heading differently from a menu entry needs
             # both keys to say so.
             out.append((_("Add to playlist"), "queue_music", "addto"))
-        if t in self.MENU_DOWNLOAD and not self._offline:
+        if (t in self.MENU_DOWNLOAD and not self._offline
+                and not is_extra(item)):
+            # Extras are online-only (docs/offline-sync.md §6).
             out.append((_("Download"), "file_download", "download"))
         if t in self.MENU_MEDIA_INFO:
             # Offline too: the catalog holds the source it was downloaded
             # with, so this is one of the few entries that answers just as
             # well with the server away.
             out.append((_("Media Info"), "info", "mediainfo"))
+        # Admin only, and ABOVE Delete rather than below it: this is the
+        # entry an administrator reaches for when an episode arrived with no
+        # metadata, and it must not sit next to the one that destroys the
+        # file. Live TV never reaches here (the live branch returns), and an
+        # in-progress recording is excluded because refreshing a file still
+        # being written is asking the server to read a moving target.
+        if t in self.MENU_REFRESH and not self._offline:
+            from . import live_tv
+
+            if (not live_tv.is_recording_now(item)
+                    and self._actions.can_refresh_metadata(
+                        self.route.get("server") or self.server)):
+                out.append((_("Refresh metadata"), "refresh", "refresh"))
         # Last, and deliberately: it is the only entry here that destroys
         # anything, and a menu whose most dangerous item sits next to Play
         # is a menu that gets misclicked. The condition is the item's own
@@ -454,6 +497,10 @@ class TilesMixin:
         elif action == "mediainfo":
             self._close_menu()
             self._open_media_info(item, server)
+            return
+        elif action == "refresh":
+            self._close_menu()
+            self._actions.refresh_metadata(item, server)
             return
         elif action == "deleteitem":
             self._close_menu()
@@ -720,7 +767,10 @@ class TilesMixin:
             self._play_list([item.get("ChannelId") or item.get("Id")], server)
             return
         if t in ("Audio", "AudioBook"):
-            self._play_list([item.get("Id")], server, audio=True)
+            # Passing the item lets play_list resume an audiobook.
+            items = [item] if resume and t == "AudioBook" else None
+            self._play_list([item.get("Id")], server, audio=True,
+                            items=items)
             return
         if t in PLAYABLE_TYPES:
             # Resume, like the overlay play button on a jellyfin-web card

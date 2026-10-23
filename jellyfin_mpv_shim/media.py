@@ -9,7 +9,8 @@ from sys import platform
 from . import conf
 from .conf import settings
 from .language_config import apply as apply_language_config
-from .utils import is_local_domain, get_profile, get_seq
+from .utils import (IMAGE_SUBTITLE_CODECS, answering_server,
+                    is_local_domain, get_profile, get_seq)
 from .user_policy import may_download
 from .i18n import _
 
@@ -48,7 +49,7 @@ _PHOTO_MAX_WIDTH = 3840
 #: docs/jellyfin-api-notes.md section 11.
 #:
 #: Deliberately *not* the string reported to the server: that is a separate
-#: and older question (docs/UI_FIXES_4.md §10, where it is deferred), and
+#: and older question (docs/archive/UI_FIXES_4.md §10, where it is deferred), and
 #: tying the screen to it would have made the screen wait for it.
 PLAY_DIRECT = "DirectPlay"
 PLAY_DIRECT_STREAM = "DirectStream"
@@ -234,6 +235,10 @@ class Video(object):
     #: without `__init__` its absence is not a gap in coverage, it is an
     #: AttributeError out of the middle of a start.
     explicit_tracks = False
+    #: Server indices of external audio tracks: only a transcode carries one.
+    audio_external = frozenset()
+    #: Embedded image subtitles a transcode delivers as extracted sidecars.
+    subtitle_extracted = frozenset()
 
     def __init__(
         self,
@@ -460,16 +465,27 @@ class Video(object):
 
         streams = self.media_source.get("MediaStreams") or []
 
+        self.audio_external = frozenset(
+            s["Index"] for s in streams
+            if s.get("Type") == "Audio" and s.get("IsExternal"))
+
+        # A sidecar is no track of mpv's in direct play: the server never
+        # direct-plays a selected external audio track (AudioIsExternal), and
+        # numbering one here gave it the next embedded track's mpv id.
         index = 1
         for stream in streams:
-            if stream.get("Type") != "Audio":
+            if stream.get("Type") != "Audio" or stream.get("IsExternal"):
                 continue
 
             self.audio_uid[index] = stream["Index"]
             self.audio_seq[stream["Index"]] = index
+            index += 1
 
-            if not stream.get("IsExternal"):
-                index += 1
+        self.subtitle_extracted = frozenset(
+            s["Index"] for s in streams
+            if s.get("Type") == "Subtitle" and not s.get("IsExternal")
+            and s.get("DeliveryMethod") == "External"
+            and (s.get("Codec") or "").lower() in IMAGE_SUBTITLE_CODECS)
 
         index = 1
         for sub in streams:
@@ -700,7 +716,10 @@ class Video(object):
 
             source_path = self._apply_path_substitutions(source_path)
             parsed_source_path = urllib.parse.urlparse(source_path)
-            if not parsed_source_path.scheme:
+            # A one-letter "scheme" is a Windows drive letter: D:\x parses
+            # as scheme "d", and is a file path that may not be mounted.
+            has_scheme = len(parsed_source_path.scheme) > 1
+            if not has_scheme:
                 expanded_source_path = os.path.expanduser(
                     os.path.expandvars(source_path)
                 )
@@ -712,10 +731,11 @@ class Video(object):
                     )
                 source_path = expanded_source_path
                 parsed_source_path = urllib.parse.urlparse(source_path)
+                has_scheme = len(parsed_source_path.scheme) > 1
 
             self.media_source["Path"] = source_path
 
-            if parsed_source_path.scheme:
+            if has_scheme:
                 self.is_transcode = False
                 self.play_method = PLAY_DIRECT
                 self.direct_path = True
@@ -834,15 +854,23 @@ class Video(object):
                 return intro.start <= time, intro
         return False, None
 
+    def _imaged_chapters(self):
+        """``(server index, chapter)`` for chapters that have an image. A
+        chapter whose extraction failed has none, and the previews' times and
+        frames must both skip it -- one list feeds both -- or every frame
+        after it is drawn under the next chapter's time. The index stays the
+        server's: it is the chapter's position, not the image's."""
+        return [(i, c) for i, c in enumerate(self.item.get("Chapters") or [])
+                if c.get("ImageTag")]
+
     def get_chapters(self):
         return [
             {"start": item["StartPositionTicks"] / 10000000, "name": item["Name"]}
-            for item in self.item.get("Chapters", [])
-            if item.get("ImageTag")
+            for _i, item in self._imaged_chapters()
         ]
 
     def get_chapter_images(self, max_width=400, quality=90):
-        for i, item in enumerate(self.item.get("Chapters", [])):
+        for i, item in self._imaged_chapters():
             data = BytesIO()
             self.client.jellyfin.get_chapter_image(
                 data,
@@ -948,10 +976,13 @@ class Video(object):
                 self.parent.is_local, video_bitrate, force_transcode
             )
         )
-        profile = get_profile(not self.parent.is_local, video_bitrate, force_transcode)
         # Before the negotiation, not after it: the aid below is what the
         # server bakes into a transcode.
         self.resolve_tracks_for_negotiation()
+        profile = get_profile(not self.parent.is_local, video_bitrate,
+                              force_transcode,
+                              answering_server(self.client).get("Version"),
+                              image_sidecars=not self._declines_extraction())
         # A stream index means nothing without the source it indexes into, and
         # the server treats it that way: measured on Jellyfin 12.0, PlaybackInfo
         # **silently ignores AudioStreamIndex unless MediaSourceId is sent with
@@ -981,10 +1012,27 @@ class Video(object):
                               or (self.sid is not None and self.sid >= 0)):
             srcid = (self.source_for_track_rules() or {}).get("Id")
         self.playback_info = self.client.jellyfin.get_play_info(
-            self.item_id, profile, self.aid, self.sid, media_source_id=srcid
-        )
+            self.item_id, profile, self.aid, self.sid, media_source_id=srcid)
 
         self.media_source = self.get_best_media_source(self.srcid)
+        if self.media_source is None:
+            # A virtual episode -- one the server lists out of the series
+            # metadata with no file behind it -- answers PlaybackInfo with
+            # `MediaSources: []`, and everything below dereferences this.
+            # `play()` already has the guard for an unplayable item (its "no
+            # URL found" branch, which also revokes the auth header), and it
+            # was unreachable from here: the dereference is three lines down,
+            # so what reached the caller was a TypeError -- on the DEFAULT
+            # configuration, since the segment lookup runs whenever any
+            # segment type is not "off" and two of them default to "ask".
+            #
+            # A cast from another client, and a server whose state changed
+            # between the listing and the press, both arrive here having
+            # passed every filter upstream. This is the layer that has to
+            # hold for them.
+            log.warning("This item has no media source; there is nothing to "
+                        "play.")
+            return None
         if conf.any_segment_wanted():
             self.get_intro(self.media_source["Id"])
 
@@ -1007,6 +1055,24 @@ class Video(object):
                 log.info("Full Playback Info: {0}".format(self.playback_info))
             log.info("Media Decision: {0}".format(self.media_source))
         return url
+
+    def _declines_extraction(self):
+        """The user opted out of extraction and the subtitle being negotiated
+        -- the chosen one, else the server's default -- is an embedded image
+        track. An external .sup is not affected: that is a file, not an
+        extraction (#811)."""
+        if settings.extract_image_subtitles:
+            return False
+        source = self.source_for_track_rules() or {}
+        sid = self.sid
+        if sid is None:
+            sid = source.get("DefaultSubtitleStreamIndex")
+        stream = next((s for s in source.get("MediaStreams") or []
+                       if s.get("Type") == "Subtitle"
+                       and s.get("Index") == sid), None)
+        return bool(stream and not stream.get("IsExternal")
+                    and (stream.get("Codec") or "").lower()
+                    in IMAGE_SUBTITLE_CODECS)
 
     def get_duration(self):
         # The MediaSource comes first because the Item DTO is unreliable for
@@ -1054,7 +1120,12 @@ class Video(object):
         try:
             from .sync.manager import syncManager
 
-            syncManager.mirror_watched(self.item_id, watched)
+            from .clients import clientManager
+
+            # Whose mark it is: the login this item is playing from.
+            syncManager.mirror_watched(
+                self.item_id, watched,
+                server_uuid=clientManager.uuid_for_client(self.client))
         except Exception:
             log.debug("Could not mirror the watched mark for %s",
                       self.item_id, exc_info=True)
@@ -1075,7 +1146,7 @@ class Video(object):
 
         if aid is not None and self.aid != aid:
             self.aid = aid
-            if self.is_transcode:
+            if self.is_transcode or aid in self.audio_external:
                 need_restart = True
 
         if sid is not None and self.sid != sid:
@@ -1088,6 +1159,11 @@ class Video(object):
             was_burned_in = self.sid in self.subtitle_enc
             self.sid = sid
             if sid in self.subtitle_enc or was_burned_in:
+                need_restart = True
+            # Fetching it is what makes the server extract; renegotiating
+            # burns it in instead (_declines_extraction).
+            if (sid in self.subtitle_extracted
+                    and not settings.extract_image_subtitles):
                 need_restart = True
 
         return need_restart
@@ -1108,6 +1184,7 @@ class Media(object):
         srcid: Optional[str] = None,
         queue_override: bool = True,
         explicit_tracks: bool = False,
+        queue_rev: Optional[int] = None,
     ):
         if queue_override:
             self.queue = [
@@ -1118,6 +1195,11 @@ class Media(object):
             self.queue = queue
         self.client = client
         self.seq = seq
+        #: Moves on every write of the queue (`publish_queue`). It belongs to
+        #: the queue, not to this object: moving through the queue builds a
+        #: new Media over the same list and passes it on, or the Play Queue
+        #: page, which re-reads when it moves, would re-read on every track.
+        self.queue_rev = get_seq() if queue_rev is None else queue_rev
         self.user_id = user_id
 
         self.video = build_video(self.queue[seq]["Id"], self, aid, sid, srcid,
@@ -1144,6 +1226,7 @@ class Media(object):
                 self.seq + 1,
                 self.user_id,
                 queue_override=False,
+                queue_rev=self.queue_rev,
             )
 
     def get_prev(self):
@@ -1154,6 +1237,7 @@ class Media(object):
                 self.seq - 1,
                 self.user_id,
                 queue_override=False,
+                queue_rev=self.queue_rev,
             )
 
     def get_from_key(self, key: str):
@@ -1168,12 +1252,14 @@ class Media(object):
         for i, video in enumerate(self.queue):
             if video.get("PlaylistItemId") == key:
                 return Media(
-                    self.client, self.queue, i, self.user_id, queue_override=False
+                    self.client, self.queue, i, self.user_id,
+                    queue_override=False, queue_rev=self.queue_rev,
                 )
         for i, video in enumerate(self.queue):
             if video["Id"] == key:
                 return Media(
-                    self.client, self.queue, i, self.user_id, queue_override=False
+                    self.client, self.queue, i, self.user_id,
+                    queue_override=False, queue_rev=self.queue_rev,
                 )
         return None
 
@@ -1185,6 +1271,16 @@ class Media(object):
             return build_video(self.queue[index]["Id"], self)
 
         log.error("Media::get_video couldn't find video at index %s" % index)
+
+    def publish_queue(self, queue, seq=None):
+        """The one write of the queue after construction: the list, then
+        ``seq`` where given, then a new ``queue_rev`` -- last, so a reader
+        that sees the new revision also sees the queue it stands for.
+        has_next/has_prev stay each caller's, whose orderings differ."""
+        self.queue = queue
+        if seq is not None:
+            self.seq = seq
+        self.queue_rev = get_seq()
 
     def insert_items(self, items, append: bool = False):
         items = [
@@ -1203,7 +1299,7 @@ class Media(object):
         # then flip has_next -- any reader that observes has_next=True is then
         # guaranteed to also see the just-queued item. Never mutate self.queue in
         # place; a reader could otherwise observe a half-updated list.
-        self.queue = new_queue
+        self.publish_queue(new_queue)
         self.has_next = self.seq < len(new_queue) - 1
 
     def replace_queue(self, sp_items, seq):
@@ -1234,7 +1330,7 @@ class Media(object):
             # the published queue does not have.
             self.has_next = self.has_next and new_next
             self.has_prev = self.has_prev and new_prev
-            self.queue, self.seq = sp_items, seq
+            self.publish_queue(sp_items, seq)
             self.has_next = new_next
             self.has_prev = new_prev
             return None

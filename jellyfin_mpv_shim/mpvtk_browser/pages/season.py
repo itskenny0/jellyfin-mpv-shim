@@ -1,10 +1,14 @@
 """The season screen: a season picker, the shared actions, an episode grid."""
 
+import logging
+
 from ...i18n import _
-from ...mpvtk.widgets import Column, Dropdown, Row, Text, VScroll
+from ...mpvtk.widgets import Column, Dropdown, Text, VScroll
 from ..components import chrome, controls, detail as detail_components
 from ..tile_renderer import GRID_GAP
 from .base import Page
+
+log = logging.getLogger("mpvtk_browser.pages.season")
 
 
 def _grouped(buttons, avail):
@@ -40,13 +44,35 @@ class SeasonPage(Page):
     def load(self, epoch):
         route = self.route
         source = self.ctx.source
+        actions = self.ctx.actions
         srv = route.get("server") or self.ctx.server
 
         def work():
+            series_id = route.get("series_id")
+            next_up = None
+            if series_id:
+                # Only decides the play button's label and scope, so a
+                # failed lookup costs "Play" instead of "Next Up", not the
+                # page.
+                try:
+                    next_up = source.get_next_up(srv, series_id)
+                except Exception:
+                    log.debug("next up lookup failed", exc_info=True)
+            seasons = source.get_seasons(srv, series_id)
+            # The extras and trailer counts come off this season's entry in
+            # the sibling list, which `get_seasons` asks to carry them.
+            item = next((s for s in seasons
+                         if s.get("Id") == route["item_id"]), None)
             return {
                 "episodes": source.get_episodes(
-                    srv, route.get("series_id"), route["item_id"]),
-                "seasons": source.get_seasons(srv, route.get("series_id")),
+                    srv, series_id, route["item_id"]),
+                "seasons": seasons,
+                "next_up": next_up,
+                "may_refresh": actions.can_refresh_metadata(srv),
+                "trailers": detail_components.local_trailers(
+                    source, srv, item),
+                "extras": detail_components.special_features(
+                    source, srv, item),
             }
 
         self.route_async(work, lambda d: route.__setitem__("_data", d), epoch)
@@ -67,7 +93,7 @@ class SeasonPage(Page):
             (s for s in seasons if s.get("Id") == route["item_id"]), {})
         # A season carries no backdrop of its own but does carry its
         # series' (ParentBackdropImageTags + ParentBackdropItemId, measured
-        # against a real server -- `get_seasons` asks for no `Fields` and
+        # against a real server -- no `Fields` entry asks for them and
         # they are on the DTO regardless), which `backdrop_spec` already
         # follows. So the header a series page draws is available here for
         # the asking, and the screen this one leads to -- the episode grid
@@ -152,24 +178,53 @@ class SeasonPage(Page):
                               or route.get("bar_title") or "")})))
         acts = []
         if route.get("series_id"):
-            # Tk had Play Next Up here too. Landing on a season and being able
-            # to carry on is the point of the screen; without it you had to go
-            # up to the series page to resume.
+            # Next Up only when the show's next episode is in THIS season;
+            # otherwise the season plays from its start. The series' Next Up
+            # can be in any season, and from a season's page that played
+            # some other season's episode [iw, 2026-10-04]. Membership is
+            # asked of the listed episodes rather than of SeasonId, which an
+            # offline season may not have.
+            next_up = data.get("next_up") or {}
+            if next_up.get("Id") and any(
+                    e.get("Id") == next_up["Id"] for e in episodes):
+                acts.append(controls.action_btn(
+                    "play_arrow", _("Next Up"), "se-nextup",
+                    lambda: actions.play_next_up(route["series_id"], server),
+                    primary=True))
+            else:
+                acts.append(controls.action_btn(
+                    "play_arrow", _("Play"), "se-play",
+                    lambda: actions.play_season(
+                        route["series_id"], route["item_id"], server),
+                    primary=True))
             acts.append(controls.action_btn(
-                "play_arrow", _("Next Up"), "se-nextup",
-                lambda: actions.play_next_up(route["series_id"], server),
-                primary=True))
+                "shuffle", _("Shuffle"), "se-shuffle",
+                lambda: actions.shuffle_season(
+                    route["series_id"], route["item_id"], server)))
+        trailer = detail_components.trailer_button(
+            actions, season_item, data.get("trailers"), server,
+            "se-trailer", self.open_link)
+        if trailer is not None:
+            acts.append(trailer)
         acts += detail_components.common_actions(
             actions, tiles,
             season_item or {"Id": route["item_id"], "Type": "Season"},
             server, "se")
+        more = detail_components.more_entries(
+            actions, season_item, server, data.get("may_refresh"))
+        more_btn = detail_components.more_button(
+            route, self.ctx.invalidate, more, "se-more")
+        if more_btn is not None:
+            acts.append(more_btn)
         # The provider links join that same button group, on the end of the
         # title row rather than a row of their own. This screen has two
         # bands above the grid already and the links would be a third, and a
         # page whose header is taller than its first row of episodes has
         # stopped being an episode list. Detail and series put them under
-        # the synopsis, which is where web has them -- there is no synopsis
-        # here.
+        # their synopsis, which is where web has them; this page draws one
+        # now too (below), and the links stay here anyway -- a fourth band
+        # is the thing being avoided, not the absence of a paragraph to sit
+        # under.
         row_buttons += detail_components.provider_link_buttons(
             season_item, self.open_link,
             # The same fallback `common_actions` takes above: the season's
@@ -186,7 +241,31 @@ class SeasonPage(Page):
             # centres its grid, so `gpad` can be 94px at a 1200px window.
             header.append(chrome.wrap_row(
                 title_row, size[0] - 2 * gpad, gap=12, align="center"))
-        header.append(Row(acts, gap=8, align="center"))
+        header.append(chrome.wrap_row(acts, size[0] - 2 * gpad, gap=8,
+                                      align="center"))
+        # The season's own synopsis, which this page has never drawn -- and
+        # the data has been on the wire the whole time: `get_seasons` asks for
+        # `info()`, and the apiclient's `info()` includes `Overview`. So this
+        # is a rendering omission and not a query change. jellyfin-web shows
+        # it too (`itemDetails/index.js` adds `Overview` to its Fields when
+        # the type is Season).
+        #
+        # Wrapped against `gpad` rather than CONTENT_PAD, and through
+        # `body_width` rather than the pad alone: this page centres its grid,
+        # so with `grid_fill: center` the column is up to ~94px narrower per
+        # side at a 1200px window, and the scrollbar takes 10 more. Wrapping
+        # to the window instead runs the tail of every line under the
+        # scrollbar, and which words land there then changes with the window
+        # size.
+        #
+        # Inside `header`, before head_h is measured: that number is what
+        # tells the virtualizer which rows are near the viewport, and a
+        # header that grew while the number stayed put leaves the rows you
+        # are looking at un-composited.
+        text = chrome.overview(season_item)
+        if text:
+            header.append(chrome.paragraph(
+                text, 18, chrome.body_width(size[0], gpad)))
         # Measured, not the flat 100 this used to pass: head_h is what tells
         # the virtualizer which rows are near the viewport, and a header
         # that grew by 400px of artwork while the number stayed at 100
@@ -214,20 +293,34 @@ class SeasonPage(Page):
             # arises there.
             inherit=False,
             scroll_id="season", head_h=head_h)
+        extras = detail_components.special_features_row(
+            tiles, data.get("extras"), "season-extras")
+        if extras is not None:
+            rows.append(extras)
         # The plain column is not `header_body(None, ...)`: that helper is
         # about a page that OPENS with a banner, and giving it a None to
         # step over would put the question of whether there is one in two
-        # places.
-        body = (Column(rows, gap=GRID_GAP, pad=(gpad, chrome.CONTENT_PAD))
-                if banner is None else
-                chrome.header_body(banner, rows, gap=GRID_GAP,
-                                   pad=(gpad, chrome.CONTENT_PAD),
-                                   full_bleed=full_bleed))
-        return VScroll(body,
-                       id="season", flex=1,
-                       offset=self.parked_scroll("season"),
-                       on_scroll=lambda off, mx: art.scroll.on_scroll(
-                           "season", off, mx))
+        # places. `padded_body` only when there is a carousel to let out of
+        # the padding, so a season without extras keeps its old tree.
+        if banner is not None:
+            body = chrome.header_body(banner, rows, gap=GRID_GAP,
+                                      pad=(gpad, chrome.CONTENT_PAD),
+                                      full_bleed=full_bleed)
+        elif extras is not None:
+            body = chrome.padded_body(rows, pad=(gpad, chrome.CONTENT_PAD),
+                                      gap=GRID_GAP)
+        else:
+            body = Column(rows, gap=GRID_GAP, pad=(gpad, chrome.CONTENT_PAD))
+        children = [VScroll(body,
+                            id="season", flex=1,
+                            offset=self.parked_scroll("season"),
+                            on_scroll=lambda off, mx: art.scroll.on_scroll(
+                                "season", off, mx))]
+        menu = detail_components.more_menu(
+            route, self.ctx.invalidate, art, more, "se-more", "season")
+        if menu is not None:
+            children.append(menu)
+        return Column(children, flex=1, align="stretch")
 
     def _switch_season(self, season):
         self.ctx.nav.navigate({

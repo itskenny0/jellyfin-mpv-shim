@@ -14,7 +14,7 @@ import logging
 
 from ...i18n import _
 from ...mpvtk.scaling import px
-from ...mpvtk.widgets import Dropdown, Row, Text, VScroll
+from ...mpvtk.widgets import Column, Dropdown, Row, Text, VScroll
 from .. import components, theme, timefmt
 from ..components import (chrome, controls, detail as detail_components,
                           media_info)
@@ -31,6 +31,7 @@ class DetailPage(Page):
     def load(self, epoch):
         route = self.route
         source = self.ctx.source
+        actions = self.ctx.actions
         srv = route.get("server") or self.ctx.server
         iid = route["item_id"]
 
@@ -41,13 +42,12 @@ class DetailPage(Page):
                 similar = source.get_similar(srv, iid)
             except Exception:
                 pass
-            trailers: list = []
-            if (item or {}).get("Type") in ("Movie", "Series"):
-                try:
-                    trailers = source.get_trailers(srv, iid) or []
-                except Exception:
-                    pass  # older servers / no trailers: just no button
-            return {"item": item, "similar": similar, "trailers": trailers}
+            return {"item": item, "similar": similar,
+                    "may_refresh": actions.can_refresh_metadata(srv),
+                    "trailers": detail_components.local_trailers(
+                        source, srv, item),
+                    "extras": detail_components.special_features(
+                        source, srv, item)}
 
         self.route_async(work, lambda d: route.__setitem__("_data", d), epoch)
 
@@ -94,11 +94,14 @@ class DetailPage(Page):
             blocks.append(Text(info, size="small", color=theme.SUBTLE_FG))
         blocks.append(self._play_buttons(item, server,
                                          trailers=data.get("trailers")))
-        blocks.append(self._detail_actions(item, server))
+        more = detail_components.more_entries(
+            self.ctx.actions, item, server, data.get("may_refresh"),
+            on_deleted=self._left_after_delete)
+        blocks.append(self._detail_actions(item, server, more))
         blocks.extend(self._track_pickers(item))
-        if item.get("Overview"):
-            blocks.append(chrome.paragraph(item["Overview"], 18,
-                                           tiles.body_w(w)))
+        text = chrome.overview(item)
+        if text:
+            blocks.append(chrome.paragraph(text, 18, tiles.body_w(w)))
         # Under the synopsis and above the rows, which is where
         # jellyfin-web puts them: they are the tail of the metadata, not an
         # action on the item. No headless gate -- a detail page is already
@@ -114,6 +117,10 @@ class DetailPage(Page):
         people = detail_components.people_row(tiles, item.get("People") or [])
         if people is not None:
             blocks.append(people)
+        extras = detail_components.special_features_row(
+            tiles, data.get("extras"), "detail-extras")
+        if extras is not None:
+            blocks.append(extras)
         if data.get("similar"):
             # Shaped by its own artwork, like jellyfin-web
             # (shape: autooverflow, itemDetails/index.js:1245).
@@ -127,15 +134,21 @@ class DetailPage(Page):
             blocks.append(tiles.tile_row(
                 _("More Like This"), data["similar"], "detail-similar",
                 geom=sim_geom, image_type=sim_type))
-        return VScroll(chrome.header_body(blocks[0], blocks[1:], gap=16,
-                                          full_bleed=full_bleed),
-                       id="detail", flex=1,
-                       offset=self.parked_scroll("detail"))
+        children = [VScroll(chrome.header_body(blocks[0], blocks[1:], gap=16,
+                                               full_bleed=full_bleed),
+                            id="detail", flex=1,
+                            offset=self.parked_scroll("detail"))]
+        menu = detail_components.more_menu(
+            route, self.ctx.invalidate, self.ctx.art, more, "act-more",
+            "detail")
+        if menu is not None:
+            children.append(menu)
+        return Column(children, flex=1, align="stretch")
 
     # -- actions -----------------------------------------------------------
 
 
-    def _detail_actions(self, item, server):
+    def _detail_actions(self, item, server, more=()):
         btns = detail_components.common_actions(
             self.ctx.actions, self.ctx.art.tiles, item, server, "act")
         if item.get("MediaSources"):
@@ -147,24 +160,33 @@ class DetailPage(Page):
             btns.append(controls.action_btn(
                 "info", _("Media Info"), "act-minfo",
                 lambda: self.ctx.dialogs.media_info(item, server)))
-        # `actions.offline` as well as CanDelete, like the tile menu: the
-        # flag comes off a DTO the *catalog* stored, so offline it can still
-        # say True -- and pressing it would reach for a server that is not
-        # there. The local copy has its own Remove Download.
-        if not self.ctx.actions.offline and self.ctx.actions.can_delete(item):
-            # Last in the row, like the tile menu, and for the same reason:
-            # it is the only control here that destroys anything.
-            btns.append(controls.action_btn(
-                "delete", _("Delete from Disk"), "act-delete",
-                lambda: self.ctx.actions.confirm_delete_item(
-                    item, server, on_done=self._left_after_delete)))
+        more_btn = detail_components.more_button(
+            self.route, self.ctx.invalidate, more, "act-more")
         if item.get("Type") == "Episode" and item.get("SeriesId"):
-            btns.append(controls.action_btn(
+            # A gap has neither Play nor Resume (`_play_buttons`), and those
+            # two carried the page's ONLY `autofocus` -- so suppressing them
+            # left the page with nothing nominated, and a remote's first
+            # press had to hunt for focus from wherever it last was. That is
+            # the condition the autofocus up there exists to prevent.
+            #
+            # Go to Series is the one thing there is to do with a gap, so on
+            # one it takes the head of the row, the accent and the focus;
+            # everywhere else it stays a secondary action at the end, where
+            # Play is still the call to action. [iw]
+            lead = bool(components.virtual_episode_label(item))
+            series_btn = controls.action_btn(
                 "movie", _("Go to Series"), "act-series",
                 lambda: self.ctx.nav.navigate({
                     "kind": "series", "server": server,
                     "item_id": item["SeriesId"],
-                    "title": item.get("SeriesName", "")})))
+                    "title": item.get("SeriesName", "")}),
+                primary=lead, autofocus=lead)
+            if lead:
+                btns.insert(0, series_btn)
+            else:
+                btns.append(series_btn)
+        if more_btn is not None:
+            btns.append(more_btn)
         return Row(btns, gap=8, align="center")
 
     def _left_after_delete(self):
@@ -209,27 +231,36 @@ class DetailPage(Page):
         ud = item.get("UserData") or {}
         pos = ud.get("PlaybackPositionTicks") or 0
         buttons = []
+        missing = components.virtual_episode_label(item)
         # Opened from a remote or the arrow keys, this page lands focused on
         # whichever of the two is the call to action -- Resume when there is
         # a position to resume from, Play otherwise. Watching something is
         # the reason the page was opened, and without this the first press
         # of any arrow key had to hunt for it from wherever focus last was.
-        if pos > 0:
+        if pos > 0 and not missing:
             buttons.append(controls.action_btn(
                 "play_arrow",
                 _("Resume") + "  " + detail_components.fmt_ticks(pos),
                 "btn-resume",
                 lambda: self._start(item, server, offset_ticks=pos),
                 primary=True, size=controls.PRIMARY_ROW, autofocus=True))
-        buttons.append(controls.action_btn(
-            "play_arrow", _("Play"), "btn-play",
-            lambda: self._start(item, server),
-            primary=(pos <= 0), size=controls.PRIMARY_ROW, autofocus=(pos <= 0)))
-        tids = [t.get("Id") for t in (trailers or []) if t.get("Id")]
-        if tids:
+        if not missing:
+            # The second site of the tile chip's rule: an episode the server
+            # has no file for cannot be played, and a button that reports a
+            # failure the client could see coming reads as a broken client.
+            # Both sites change together or the rule is only half applied --
+            # `tiles._tile_playable` is the other. A `pos` on one of these is
+            # possible (the file was there once), so Resume goes with Play.
             buttons.append(controls.action_btn(
-                "movie", _("Trailer"), "btn-trailer",
-                lambda: actions.play_list(tids, server, 0), size=controls.PRIMARY_ROW))
+                "play_arrow", _("Play"), "btn-play",
+                lambda: self._start(item, server),
+                primary=(pos <= 0), size=controls.PRIMARY_ROW,
+                autofocus=(pos <= 0)))
+        trailer = detail_components.trailer_button(
+            actions, item, trailers, server, "btn-trailer", self.open_link,
+            size=controls.PRIMARY_ROW)
+        if trailer is not None:
+            buttons.append(trailer)
         return Row(buttons, gap=10)
 
     def _scenes_row(self, item, server):

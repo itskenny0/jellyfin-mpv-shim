@@ -126,6 +126,12 @@ def _use_spawn_start_method():
             "the way out.", actual)
 
 
+def _stop_mpris():
+    from . import mpris
+
+    mpris.stop()
+
+
 def main():
     args = get_args()
 
@@ -307,6 +313,12 @@ def main():
     playerManager.timeline_trigger = timelineManager.trigger
     actionThread.start()
     playerManager.action_trigger = actionThread.trigger
+    # mpv failing to re-create quits the app, in every UI mode.
+    playerManager.on_reopen_failed = lambda _error: halt.set()
+    if settings.mpris:
+        from . import mpris
+
+        mpris.start(playerManager)
     # Resolve the menu at call time: even though the OSDMenu now survives mpv
     # re-creation, binding through playerManager keeps this correct if that
     # ever changes.
@@ -318,9 +330,13 @@ def main():
         # bandwidth. is_playing() is False when idle or paused-at-idle, which
         # is exactly when fetching ahead is free.
         get_clients=lambda: clientManager.clients,
-        is_busy=lambda: playerManager.is_playing())
+        is_busy=lambda: playerManager.is_playing(),
+        # D2: an absent profile's queued downloads, with its own credential.
+        credential_client=clientManager.credential_client)
     user_interface.start()
-    single.on_activate = getattr(user_interface, "activate", lambda: None)
+    single.on_activate = getattr(
+        user_interface, "on_second_launch",
+        getattr(user_interface, "activate", lambda: None))
     user_interface.login_servers()
 
     if not load_success:
@@ -389,6 +405,7 @@ def main():
         # names the step that hung, even if the dump is unavailable.
         for name, stop in (
             ("player", playerManager.terminate),
+            ("mpris", _stop_mpris),
             ("timeline", timelineManager.stop),
             ("action thread", actionThread.stop),
             ("sync manager", syncManager.stop),

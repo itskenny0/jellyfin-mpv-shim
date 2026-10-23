@@ -79,6 +79,89 @@
 
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="3.3.0" date="2026-10-22">
+      <description>
+        <p>
+          Security update for the eMudhra certificate authority incident. Also adds
+          Special Features support and fixes a duplicate player window on restore.
+        </p>
+        <p>Changes:</p>
+        <ul>
+          <li>Require certifi 2026.10.19, which distrusts the compromised eMudhra (emSign) G3 roots.</li>
+          <li>Fixed a second player window opening when restoring from minimized (#828)</li>
+          <li>The app now exits cleanly if the player cannot be restarted.</li>
+          <li>Add Special Features for movies and TV shows (#759)</li>
+          <li>The Trailer button only appears when the server has a trailer.</li>
+          <li>Add a More menu to detail pages with Refresh Metadata (#764)</li>
+          <li>Delete from Disk moved into the More menu.</li>
+          <li>Improve button UX and update Elegance theme (#839, #840)</li>
+          <li>Fix invalid regex throwing, windows direct paths, credential file perms, handle nullable settings (pokke#1)</li>
+        </ul>
+      </description>
+    </release>
+    <release version="3.2.0" date="2026-10-17">
+      <description>
+        <p>
+          Add MPRIS support, external bitmap subtitle and audio support, fix possible
+          app crash when scrolling library, and add input method support on Wayland.
+        </p>
+        <p>Changes:</p>
+        <ul>
+          <li>Add MPRIS media controls support for Linux (#129)</li>
+          <li>IME input now works in text fields on Windows and Wayland (#798).</li>
+          <li>Add external PGS, VobSub, and audio support.</li>
+          <li>Fixed possible app crash during library scrolling (#800)</li>
+          <li>Added Elegance theme, inspired by ElegantFin (#805)</li>
+          <li>Library filters are now remembered by default. (Configurable)</li>
+          <li>Collections have been added to the Favorites page (#816)</li>
+          <li>Fix resuming of audiobooks from player tiles.</li>
+          <li>Add shuffle support for music queues.</li>
+          <li>Fix volume slider in music/audiobook view.</li>
+          <li>Fix several reliability issues with image loading.</li>
+          <li>Add ICC color profile and EXIF rotation support.</li>
+          <li>Fix issue where trickplay images sometimes spam requests or refuse to load.</li>
+          <li>HTML and BBCode is now stripped from description fields.</li>
+          <li>Update Flatpak runtime to GNOME 51.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="3.1.0" date="2026-10-04">
+      <description>
+        <p>
+          Revamps offline sync, namely progress sync. UI language can now be overridden in settings.
+          Many other small bugs found after the v3.0.0 release are also now fixed.
+        </p>
+        <p>Changes:</p>
+        <ul>
+          <li>Improve server connection retry UI and allow re-logging in.</li>
+          <li>Improve offline progress sync reliability and multi-user support</li>
+          <li>The UI auto-refreshes in more places when state changes.</li>
+          <li>Fixed video resume sometimes breaking playback position (#761, #765)</li>
+          <li>Fixed issue where HDR gets disabled (#771)</li>
+          <li>Fixed video playing while it is still loading (#785)</li>
+          <li>Opening the application while playing now just raises the window</li>
+          <li>Fixed intermittent blank library page on film ending</li>
+          <li>Library sort is now remembered between visits</li>
+          <li>Metadata refresh option added (#764)</li>
+          <li>Missing episodes are now marked and don't get play attempts</li>
+          <li>Added shuffle and description to season pages</li>
+          <li>Prevented homepage flickering for HiDPI/many library users</li>
+          <li>Added server discovery (#755)</li>
+          <li>Allow viewing/playing downloads while online</li>
+          <li>Fixed newlines being pasted into login forms</li>
+          <li>Casting a photo album is now supported, although some servers sometimes send nothing</li>
+          <li>Empty syncplay queues don't crash the player anymore</li>
+          <li>Syncplay now uses the online source if your downloaded copy is stale</li>
+          <li>Improved UI summoning reliability (#767)</li>
+          <li>Added multimedia back/forward key support</li>
+          <li>Added keybind kb_nav_back to go back and keep fullscreen (#762)</li>
+          <li>Trickplay is now DPI-aware</li>
+          <li>Clarified language-config settings (#766)</li>
+          <li>Enabled flatpak screen wakelock support (#772)</li>
+          <li>Added fontconfig support for distros like NixOS that put their fonts in non-standard places (#786)</li>
+        </ul>
+      </description>
+    </release>
     <release version="3.0.0" date="2026-09-07">
       <description>
         <p>

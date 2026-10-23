@@ -340,7 +340,7 @@ test fails and hiding the button becomes the thing to reconsider.
 ## 6. Deleting media — the one gate we take from the item, not the account  — ADDED
 
 Not a gap that was found; a feature that had to be built without making one.
-Delete from Disk (#4, `docs/UI_FIXES_4.md`) is the first thing in the browser
+Delete from Disk (#4, `docs/archive/UI_FIXES_4.md`) is the first thing in the browser
 that destroys anything on the server, so the question of who may press it had
 to be answered before the button existed rather than after.
 
@@ -380,3 +380,50 @@ up deliberately. Nothing in the test suite deletes from a real server.
 Pinned by `tests/test_shell_delete_item.py` — the gate, that an absent field
 is a refusal, that offline does not offer it, and that the confirmation says
 what it destroys without truncating the sentence.
+
+## 7. Refreshing metadata — the first admin-only action, and the one fail-open we tolerate  — ADDED
+
+`POST /Items/{id}/Refresh` is **administrator-only by construction**: there is
+no per-library grant and no user-level permission that opens it, which is where
+jellyfin-web draws the line too. The *Refresh metadata* entry — on the tile
+menu, and in the More menu on detail, series and season pages — is therefore
+gated on `IsAdministrator`, through
+`user_policy.may_refresh_metadata` → `LibrarySource.can_refresh_metadata` →
+`ItemActions.can_refresh_metadata`, the same three-step shape as every other
+gate here.
+
+**It fails open, and that is a real exception rather than an oversight.** Every
+other fail-open gate in `user_policy` shows a feature the user merely *might*
+lack — SyncPlay, recording, downloading, collections — so a failed policy fetch
+leaves a button that probably works. This one leaves a button that an ordinary
+account's server will certainly refuse.
+
+It is accepted for two reasons, and they are worth having written down so the
+next reader does not have to re-derive them:
+
+- **it needs two things at once, and only one of them is common.**
+  `IsAdministrator` is present in every `UserPolicy` on every server version
+  that has this endpoint, so reaching the fail-open branch needs a policy
+  fetch that failed *and* a non-administrator. A failed fetch is what the
+  whole module's rule is about — `policy_for` answers `{}` after any exception
+  from `get_user`, so a timeout, a 504 from a reverse proxy, an expired token
+  or a malformed body all reach it, and a working server produces those. The
+  conjunction is what makes it rare, not the state being impossible.
+- **closing it instead is worse in the direction that matters.** An
+  administrator whose policy fetch failed is exactly the person who came to
+  refresh something, and hiding the entry from them is a feature that has
+  disappeared for no reason they can see.
+
+**What it asks for is the middle strength**, not the strongest: a full refresh
+that replaces nothing, so missing or changed metadata and artwork are fetched
+and anything already stored — including fields edited by hand — is kept.
+A series or season refresh reaches the episodes under it, and nothing in the
+request asks for that: the server refreshes the item and then, for anything
+that is a `Folder`, calls `Folder.ValidateChildren`, whose `recursive`
+defaults to true. The strongest option discards everything the server holds,
+and a context menu with no confirmation dialog is not where that belongs.
+
+**Live TV is out**, as it is in web: a channel or a programme is not an item
+with metadata to re-read. So is an in-progress recording — the file is still
+being written, and asking the server to re-read a moving target is not a useful
+thing to offer.

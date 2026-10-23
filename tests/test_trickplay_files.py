@@ -292,6 +292,36 @@ class ShortTileRunTest(unittest.TestCase):
         bifdecode.decompress_tiles(4, 4, 2, 2, 4, tiles(), io.BytesIO())
         self.assertEqual(seen, [0], "decoded tiles the window does not need")
 
+    def test_a_last_tile_cut_to_its_rows_serves_its_frames(self):
+        """A tile imported from disk may stop at the last row it fills
+        instead of being padded to the grid. Refusing it blanked the
+        previews for the whole last window of the video."""
+        from jellyfin_mpv_shim import bifdecode
+
+        tiles = [self._tile(8, 8, cells=(2, 2)), self._tile(8, 4, cells=(2, 1))]
+        fh = io.BytesIO()
+        written = bifdecode.decompress_tiles(4, 4, 2, 2, 6, tiles, fh)
+        self.assertEqual(written, 6)
+        self.assertEqual(self._first_bytes(fh.getvalue(), 4 * 4 * 4),
+                         [1, 2, 3, 4, 1, 2])
+
+    def test_a_short_tile_without_a_frame_asked_for_is_bad(self):
+        """Short is only fine when nothing asked for is missing: the
+        two-generation case (a smaller tile mid-video) stays refused."""
+        from jellyfin_mpv_shim import bifdecode
+
+        with self.assertRaises(bifdecode.BadTile):
+            bifdecode.decompress_tiles(
+                4, 4, 2, 2, 3, [self._tile(8, 4, cells=(2, 1))], io.BytesIO())
+
+    def test_a_short_tile_off_the_grid_is_bad(self):
+        from jellyfin_mpv_shim import bifdecode
+
+        for w, h in ((8, 6), (6, 4), (8, 0 + 4 * 3)):
+            with self.subTest(size=(w, h)), self.assertRaises(bifdecode.BadTile):
+                bifdecode.decompress_tiles(
+                    4, 4, 2, 2, 1, [self._tile(w, h)], io.BytesIO())
+
 
 class StripCounterRaceTest(unittest.TestCase):
     """Two threads sharing a counter value produced two live cache entries on
@@ -439,6 +469,7 @@ class _BifVideo:
         self.width, self.height = width, height
         self.tile_w, self.tile_h = tile_w, tile_h
         self.count, self.interval = count, interval
+        self.item_id = "item-1"     # both real videos carry it
         #: (start, count) of every tile request, in order.
         self.requested = []
 
@@ -550,11 +581,28 @@ class WindowedTrickplayTest(unittest.TestCase):
         # 90s at a 10s cadence is frame 9; a five-frame budget centres on it.
         msg = self._fetch(tp, player, 90)
         self.assertIsNotNone(msg, "the window was never published")
-        kind, count, mult, w, h, path, first, total = msg
+        kind, count, mult, w, h, path, first, total, scale = msg
         self.assertEqual(kind, "shim-trickplay-bif")
         self.assertEqual((int(count), int(first), int(total)), (5, 7, 16))
         self.assertEqual(self._frames(path), [7, 8, 9, 10, 11],
                          "the file does not hold the frames it claims")
+
+    def test_the_message_says_what_size_to_draw_the_frames(self):
+        """`thumbnail_scale` rides the message as its last argument, and
+        anything that is not a positive number is "auto" -- follow the
+        display. The consumers resolve "auto" themselves, because only they
+        know which scale their own drawing uses."""
+        orig = trickplay.settings.thumbnail_scale
+        self.addCleanup(lambda: setattr(trickplay.settings,
+                                        "thumbnail_scale", orig))
+        for value, want in ((None, "auto"), (1.5, "1.5"), (2.0, "2"),
+                            (0.0, "auto"), (-1.0, "auto")):
+            with self.subTest(thumbnail_scale=value):
+                trickplay.settings.thumbnail_scale = value
+                tp, player = self._worker(_BifVideo())
+                msg = self._fetch(tp, player, 90)
+                self.assertIsNotNone(msg, "the window was never published")
+                self.assertEqual(msg[-1], want)
 
     def test_the_tiles_fetched_are_the_ones_the_window_falls_in(self):
         """Tiles are the download unit and do not divide the window: frames
@@ -743,6 +791,100 @@ class WindowedTrickplayTest(unittest.TestCase):
                          "the first window ignored the resume position")
 
 
+class _OneBadTile(_BifVideo):
+    """Tile 3 is not what the manifest promises: ``bad`` says how."""
+
+    def __init__(self, bad="tall", **kw):
+        super().__init__(**kw)
+        self.bad = bad
+
+    def _tile(self, index):
+        if index != 3:
+            return super()._tile(index)
+        if self.bad == "corrupt":
+            return b"\xff\xd8\xff not really a jpeg"
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new("RGB", (8, 10)).save(buf, "PNG")    # 2 px taller
+        return buf.getvalue()
+
+
+class _NetworkDrop(_BifVideo):
+    """Tile 3 times out, as a slow link does."""
+
+    def _tile(self, index):
+        if index == 3:
+            import requests
+            raise requests.ConnectionError("read timed out")
+        return super()._tile(index)
+
+
+class AFailedWindowIsNotRefetchedTest(unittest.TestCase):
+    """One bad tile made every scrub inside its window download the whole
+    window again: the failure was never recorded, and the renderer asks once
+    per frame index. That is the "re-requests trickplay images" half of the
+    backlog report, and it needs no concurrency to happen."""
+
+    FRAME_BYTES = WindowedTrickplayTest.FRAME_BYTES
+    setUp = WindowedTrickplayTest.setUp
+    _worker = WindowedTrickplayTest._worker
+    _fetch = WindowedTrickplayTest._fetch
+
+    def _settle(self, tp, video, before):
+        """Wait for the worker to act on a request (or decline to)."""
+        deadline = time.monotonic() + 0.3
+        while time.monotonic() < deadline:
+            if len(video.requested) > before and not tp.trigger.is_set():
+                break
+            time.sleep(0.005)
+        time.sleep(0.05)
+
+    def scrub(self, tp, video, seconds):
+        before = len(video.requested)
+        tp.request_at(seconds)
+        self._settle(tp, video, before)
+
+    def scrub_the_bad_window(self, video):
+        tp, player = self._worker(video)
+        self.assertIsNotNone(self._fetch(tp, player, 0))
+        video.requested.clear()
+        # Frames 12-14: inside the one window the first of them asks for
+        # (10-14), whose tiles include the bad one.
+        for seconds in (125, 135, 145, 125, 135, 145):
+            self.scrub(tp, video, seconds)
+        return tp, player
+
+    def test_a_bad_tile_is_fetched_once_however_often_it_is_scrubbed(self):
+        video = _OneBadTile()
+        with self.assertLogs("trickplay", "WARNING") as logs:
+            self.scrub_the_bad_window(video)
+        self.assertEqual(len(video.requested), 1,
+                         "re-downloaded the failed window: %r"
+                         % video.requested)
+        unusual = [r for r in logs.output if "Unusual trickplay tile" in r]
+        self.assertEqual(len(unusual), 1, logs.output)
+        self.assertIn("Unusual trickplay tile 3 ", unusual[0])
+        self.assertIn("is 8x10, expected 8x8", unusual[0])
+
+    def test_a_corrupt_tile_is_recorded_too(self):
+        video = _OneBadTile(bad="corrupt")
+        with self.assertLogs("trickplay", "WARNING") as logs:
+            self.scrub_the_bad_window(video)
+        self.assertEqual(len(video.requested), 1)
+        self.assertIn("unreadable", "\n".join(logs.output))
+
+    def test_a_network_failure_stays_retryable(self):
+        """Retry-by-scrubbing (section 11.5) is right for a dropped link."""
+        video = _NetworkDrop()
+        tp, _player = self._worker(video)
+        self.assertIsNotNone(self._fetch(tp, _player, 0))
+        video.requested.clear()
+        for seconds in (125, 135, 145):
+            self.scrub(tp, video, seconds)
+        self.assertEqual(len(video.requested), 3,
+                         "a transient failure was recorded as permanent")
+
+
 class WindowMathTest(unittest.TestCase):
     """`_window_for` on its own, at the sizes a real server produces."""
 
@@ -771,6 +913,22 @@ class WindowMathTest(unittest.TestCase):
                 count * data["Width"] * data["Height"] * 4,
                 trickplay.WINDOW_BUDGET_BYTES,
                 "the window is over budget")
+
+    def test_fast_mode_never_needs_an_offset_mpv_refuses(self):
+        """overlay-add's offset is a 32-bit int in mpv. A two-hour film with
+        1280px previews is 720 frames of 3.7 MB, a 2.65 GB file, and every
+        preview past 1h37m was an overlay mpv rejected."""
+        trickplay.settings.trickplay_fast_mode = True
+        huge = dict(self.REAL, Width=1280, Height=720, ThumbnailCount=720)
+        for seconds in (0, 3600, 7190):
+            first, count = trickplay.TrickPlay._window_for(huge, seconds)
+            frame = huge["Width"] * huge["Height"] * 4
+            self.assertLessEqual((count - 1) * frame, trickplay.MAX_OFFSET,
+                                 "a frame of this file is past 2 GiB")
+            self.assertLessEqual(first, 720 - count)
+        self.assertEqual(trickplay.TrickPlay._window_for(self.REAL, 3600),
+                         (0, 770), "fast mode stopped loading the whole "
+                         "video where it fits")
 
     def test_a_degenerate_manifest_does_not_divide_by_zero(self):
         self.assertEqual(
@@ -872,6 +1030,19 @@ class WorkerSurvivesAVideoChangeTest(unittest.TestCase):
         while len(player.messages) == before and time.monotonic() < deadline:
             time.sleep(0.005)
         return len(player.messages) > before
+
+    def test_the_chapter_images_say_what_size_to_draw_them(self):
+        """The chapter fallback carries `thumbnail_scale` too, as its last
+        argument -- both consumers take it off whichever message is live."""
+        orig = trickplay.settings.thumbnail_scale
+        self.addCleanup(lambda: setattr(trickplay.settings,
+                                        "thumbnail_scale", orig))
+        trickplay.settings.thumbnail_scale = 1.5
+        player = _WorkerPlayer(_WorkerVideo("only"))
+        tp = self._worker(player)
+        self.assertTrue(self._fetch(tp, player))
+        self.assertEqual(player.messages[-1][0], "shim-trickplay-chapters")
+        self.assertEqual(player.messages[-1][-1], "1.5")
 
     def test_a_video_change_mid_fetch_cancels_the_fetch_not_the_worker(self):
         player = _WorkerPlayer(None)

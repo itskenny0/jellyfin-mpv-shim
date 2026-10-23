@@ -224,10 +224,10 @@ class BooksPage(GridPage):
         FILE's tags, never on the directory. The *first* track's rather
         than any: they are chapters of one book (see :func:`one_book`).
         """
-        overview = (folder.get("Overview") or "").strip()
+        overview = chrome.overview(folder)
         if overview:
             return overview
-        return (tracks[0].get("Overview") or "").strip() if tracks else ""
+        return chrome.overview(tracks[0]) if tracks else ""
 
     @staticmethod
     def _resume_at(tracks):
@@ -413,8 +413,9 @@ class AudiobookPage(Page):
         blocks = [Row([art.tiles.art_cell(item, size=BOOK_ART),
                        Column(text, gap=8, flex=1, align="stretch")],
                       gap=16, align="start")]
-        if item.get("Overview"):
-            blocks.append(chrome.paragraph(item["Overview"], 17,
+        text = chrome.overview(item)
+        if text:
+            blocks.append(chrome.paragraph(text, 17,
                                            art.tiles.body_w(size[0])))
         chapters = self._chapter_rows(item, server)
         if chapters is not None:
@@ -515,7 +516,7 @@ class AudiobookPage(Page):
             Table([{"label": "#", "w": 46, "align": "right"},
                    {"label": _("Title"), "flex": 1},
                    {"label": _("Start"), "w": 90, "align": "right"}],
-                  rows, size="normal", hover_bg=theme.BUTTON_BG),
+                  rows, size="normal", hover_bg=theme.BUTTON_ACTIVE),
         ], gap=8, align="stretch")
 
 
@@ -544,7 +545,7 @@ class BookPage(Page):
             # time because it stats a file, and render runs per frame.
             state = (None, None)
             try:
-                state = self.ctx.player.book_download_state(iid)
+                state = self.ctx.player.book_download_state(iid, srv)
             except Exception:
                 log.debug("book download state unavailable", exc_info=True)
             return {"item": item, "state": state}
@@ -573,7 +574,11 @@ class BookPage(Page):
         if not item.get("Id"):
             return
         try:
-            data["state"] = self.ctx.player.book_download_state(item["Id"])
+            # The route's server, not the item's `ServerId`: this hook can
+            # fire while the browser is on a different server, and the state
+            # being refreshed is the one this screen drew.
+            data["state"] = self.ctx.player.book_download_state(
+                item["Id"], self.route.get("server") or self.ctx.server)
         except Exception:
             log.debug("book download state unavailable", exc_info=True)
 
@@ -599,8 +604,9 @@ class BookPage(Page):
         blocks = [Row([art.tiles.art_cell(item, size=BOOK_ART),
                        Column(text, gap=8, flex=1, align="stretch")],
                       gap=16, align="start")]
-        if item.get("Overview"):
-            blocks.append(chrome.paragraph(item["Overview"], 18,
+        text = chrome.overview(item)
+        if text:
+            blocks.append(chrome.paragraph(text, 18,
                                            art.tiles.body_w(size[0])))
         return VScroll(Column(blocks, pad=chrome.CONTENT_PAD, gap=16),
                        id="book", flex=1,

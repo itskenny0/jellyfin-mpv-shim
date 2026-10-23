@@ -64,7 +64,7 @@ that failed cryptically instead of reading "not supported".
 Same fault as FriBiDi below, at the other end of the stack, and it shipped in
 3.0.0. **Flathub installs Pillow from its sdist** (`pillow-12.3.0.tar.gz`, via
 `pip3 install 'jellyfin-mpv-shim[all]'`), so Raqm is compiled in only if
-`raqm.pc` is present at build time — and **`org.gnome.Sdk` 50 has harfbuzz,
+`raqm.pc` is present at build time — and **`org.gnome.Sdk` 50 and 51 have harfbuzz,
 fribidi and freetype but no raqm at all** (verified: no `raqm.pc`, no
 `libraqm.so`). Pillow says nothing about it; it just produces an `_imagingft`
 that links freetype and nothing else.
@@ -110,7 +110,7 @@ The **PyPI** path is different and mostly fine: Pillow publishes 86 wheels
 (manylinux/musllinux x86_64+aarch64, macOS, Windows, iOS) with raqm and
 harfbuzz compiled in. What those wheels do *not* carry is FriBiDi — see below —
 which is why a pip install on Windows measures `raqm=False` while the same
-wheel on a desktop Linux measures `True`. README's Linux Installation section
+wheel on a desktop Linux measures `True`. The README's "Arabic or Hebrew text drawn backwards" tip
 carries the user-facing version of this.
 
 ### FriBiDi is required, and its absence is silent
@@ -241,6 +241,36 @@ shallow-cloning. A `tag` is safe to name, because a tag does not move.
 **This manifest is not the Flathub one.** It pip-installs the checkout with
 `--share=network` instead of the pinned wheel set — convenient here and disqualifying
 there.
+
+### The bundled mpv cplugin needs naming *and* a symbol promotion
+
+The manifest has installed `mpv_inhibit_gnome.so` to `/app/etc/mpv/scripts` and
+granted `--talk-name=org.gnome.SessionManager` since 3.0.0, and the plugin had
+**never once loaded** — measured against the shipped build with a stand-in session
+manager on the bus: zero `Inhibit` calls during playback. Two independent causes,
+and neither fix works alone (`mpv_options.bundled_cplugins`):
+
+- **`--config-dir` suppresses the scan.** It switches off every other config
+  directory, the global one included, so nothing in `/app/etc/mpv/scripts` is ever
+  looked at. Probed: a script in `MPV_HOME/scripts` loads with `MPV_HOME` alone and
+  stops the moment `config_dir` is set. The fix is to name the file explicitly.
+- **python-mpv `dlopen`s libmpv `RTLD_LOCAL`.** A cplugin linked against it then
+  fails with `undefined symbol: mpv_observe_property`. `ctypes.CDLL("libmpv.so.2",
+  mode=ctypes.RTLD_GLOBAL)` fixes it, and promoting an already-loaded object works —
+  so there is no import-order rule to get wrong.
+
+With both, the plugin calls `Inhibit(app='mpv', reason='Playing video', flags=12)`
+on play and `Uninhibit` on stop; `flags=12` is `4|8`, suspend and idle.
+
+**No manifest change was needed**, and the blast radius is one plugin rather than
+every bundled one: with `config_dir` set nothing is scanned, so the promotion makes a
+cplugin *able* to load while the explicit path decides which one does. `/app` is not
+derivable from `sys.prefix` either, which is `/usr` inside the sandbox.
+
+This is an **X11** fix in practice: `stop-screensaver` is true under libmpv and
+mutter honours the Wayland idle-inhibit protocol, so the GNOME plugin only matters
+where that protocol is not in play. KDE and XFCE want `org.freedesktop.ScreenSaver`,
+which *is* a manifest change and is not done here.
 
 ## 4. Version spelling
 

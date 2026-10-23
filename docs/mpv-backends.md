@@ -26,10 +26,66 @@ established, so the code does not have to.
 | unknown attribute | `__getattr__` issues a **property read** | plain `AttributeError` |
 | a core in this process | yes | no — mpv is a child process |
 | property read cost | in-process call | synchronous IPC command |
+| `command("set", name, 5.0)` | works — the value is coerced to a string | **`MPVError: invalid parameter`** |
+
+**mpv's `set` command takes its value as a string**, and only one binding says
+so for you: python-mpv runs every argument through `_mpv_coax_proptype`, while
+python-mpv-jsonipc puts the raw JSON on the socket and mpv refuses a number.
+Measured both ways on mpv 0.41. So a `command("set", …)` written and tested on
+libmpv works there and silently does nothing on the external backend — silently
+because the callers that use this form wrap it, having been written for a
+*different* failure (`_apply_resume_offset` catches so that a resume which
+cannot be applied does not abort the playback start). That is how the resume
+position came to be applied on one backend only, and what caught it was the
+external-backend e2e leg, not any unit test. **Pass `str(value)`.**
 
 `_mpv_errors` is the tuple to catch. `mpv_events.wait_property` and
 `PlayerManager._observe` both discriminate on the **class**, not on a module
 flag, so they carry no global state and stay testable against a fake.
+
+### A refused property write becomes a Python attribute — on both
+
+Neither binding reports a property write mpv would not take. Both absorb it
+into `object.__setattr__`, and because `__getattr__` only runs when normal
+lookup fails, the attribute they leave behind answers every later read of that
+property **for the life of the process**. A later *successful* write does not
+clear it; only a restart does (measured, python-mpv 1.0.8).
+
+|  | swallows an absent property | swallows an unavailable one |
+|---|---|---|
+| libmpv (`python-mpv`) | yes — `AttributeError`, −8 | yes — `PropertyUnavailableError`, −10, which **subclasses** `AttributeError` |
+| external (`python-mpv-jsonipc`) | yes — the name is not in the `property-list` read at connect | no — the name *is* in that list, so the write goes out and errors |
+
+So it is not a libmpv-only defect; only the unavailable half is. A bad *value*
+raises `TypeError` on both and is not absorbed.
+
+The shipped instance is #761/#765: `_apply_resume_offset` wrote
+`playback_time`, playback ended between the duration gate and the write, and
+every later read reported the resume offset — so `_check_stalled_finish` saw a
+file parked at the end and advanced the queue on a timer, which reads as the
+server stalling. The second site is `set_osd_settings`, where a `try/except`
+written for exactly this absence cannot fire, and `get_osd_settings` then reads
+the shadow back as a border style the mpv does not have.
+
+**Which of the 84 property writes this reaches is a property of the user's mpv
+build**, not of this tree, so the live sites cannot be enumerated by reading
+them. `mpv_guard.guarded` is therefore one interception point: a subclass of
+whichever backend is live, overriding `__setattr__`, installed in
+`_construct_mpv` and armed once construction has returned — after the point,
+because both libraries assign their own bookkeeping through `__setattr__` on
+the way up and some of it genuinely is a plain Python attribute (python-mpv's
+`osd`/`raw`/`lazy`/`overlays`, jsonipc's `observer_id`, which it keeps
+assigning once per observer for the life of the object).
+
+**It never raises**, and that was ruled the other way first. 14 of the 84
+writes have further statements after them inside the same `try` — six after
+`keepaspect` at `player_window.py:522`, the picture-view/playback handoff that
+made every film play stretched — so a raise makes a test run take a path
+production never takes. What it does instead is record and log, and the
+*assertion* lives in the suite: `_harness.watch_refused_writes` is registered
+for every integration and e2e case without one opting in, so an mpv on this box
+that lacks a property the shim writes fails a test rather than quietly wearing
+a shadow.
 
 ### Which option an exception blames
 
@@ -58,10 +114,18 @@ trickplay") but the reply never came, parking the action thread for two minutes
 with the whole shutdown queued behind it. libmpv has no equivalent — a dead
 handle raises immediately, which is why the same close is instant there.
 
-Bounding the wait is the fix rather than hunting individual calls: any command
-issued while the window is disappearing can lose its reply, and during teardown
-there is no command whose answer is worth minutes. `TIMEOUT` is a module global
-read at each wait, so lowering it takes effect immediately.
+That case is now the library's: since python-mpv-jsonipc 1.5.0 a closing
+connection answers every waiting command with `BrokenPipeError` at once. What
+`bound_ipc_replies` still bounds is the quit -- the shutdown sequence
+(`mpv_shim.py`), and nothing else -- where no reply is worth minutes, including
+one from an mpv that stops answering without closing.
+
+**Not the window close, and not the browser loop finding mpv gone.** With a
+tray, closing the window only hides it and the same mpv keeps serving the
+session; after mpv dies under the browser, the next play builds a new one. And
+`TIMEOUT` is a module global read at each wait that nothing restores: bounded at
+either, every later command timed out at 5 s, which `_mpv_errors` treats as a
+disconnect.
 
 ### Bound methods cannot be property observers on libmpv
 
@@ -320,7 +384,7 @@ bindings outranked the console — and the handler was right for a reason its ow
 comment did not give. The rule was in the file the whole time: `:5771` states it
 correctly, 1,200 lines away, because getting it wrong there had cost #717. One
 rule, right at one site and wrong at another, which is the shape
-`docs/RISK_MAP_2026-09.md` §2 is a table of. `tools/audit_key_bindings.py:PUBLISHED` now enumerates
+`docs/archive/RISK_MAP_2026-09.md` §2 is a table of. `tools/audit_key_bindings.py:PUBLISHED` now enumerates
 every `user-data/mpv/*` property mpv's builtin scripts set, with what the
 renderer owes each; `context-menu/open` is recorded there as watched by nothing.
 
@@ -518,6 +582,94 @@ explicit hooks.
   compositing from every frame, which is a segfault on quit.
 
 `on_mpv_recreated` fires once a fresh handle is ready.
+
+### Re-opening: one build, and everyone waits for it
+
+**A re-open goes through `_reopen_mpv`, never straight to `_init_mpv`.** The new
+handle's own event thread delivers its first observed values while the build is
+still running, and through `push_playstate` the browser asks for the window
+again -- a second caller that sees `_mpv_alive` still False and, unguarded,
+builds a second mpv that nobody owns (#828).
+
+- **The build holds `_lock`, and every caller that finds mpv dead waits on
+  `_lock`**, then continues on the mpv that was built. None is dropped: a
+  dropped caller carried on as if it had a window, and the OSD menu then
+  claimed its keys on the outgoing handle -- a command after terminate, which
+  libmpv answers with a segfault.
+- **Wait *on* `_lock`; never wait for a build *while holding* it.** The first
+  version of the #828 fix had a play, which holds `_lock` across
+  `_ensure_mpv`, wait for another thread's build -- whose
+  `_bind_mpv_handlers` takes `_lock`. Deadlock.
+- **The builder must never wait on a thread that can be a caller**: the new
+  handle's event thread, the tray, the browser's render loop. That caller is
+  parked on `_lock` until the build is done. Inside `_init_mpv` nothing
+  waits on them -- after `_construct_mpv` every step is a synchronous
+  command, answered by jsonipc's reader thread (not its event thread) or by
+  the libmpv C API, and the shim registers no mpv hooks, the one way
+  libmpv's core waits on Python -- and there is no line to put that warning
+  on. A `wait_property` or a `command_async` future added to the build would
+  break it. Measured 2026-10-18 on a tray re-open: the event thread's
+  `push_playstate` reaches `set_browse_window` mid-build and waits on
+  `_lock` until the publish, then continues on the built mpv. jsonipc does
+  this unprompted; on libmpv the first callback lands after the publish,
+  so it was forced with a 1 s sleep after `_bind_mpv_handlers`. **One exception, after it:** on the play path the caller already
+  holds `_lock`, so `on_mpv_recreated` runs under it, and the browser's
+  re-attach joins the old render loop for up to 2 s (`ui.py`
+  `_join_render_loop`). A render loop parked on `_lock` makes that join time
+  out, the re-attach is skipped, and the library stays dead until the next
+  one. Measured clean and left as is: do-not-fix F55.
+- **A caller re-checks its intent after the wait.** A cast starting into a
+  closed window can hold `_lock` for the whole start, and the video wins:
+  `set_browse_window(True)` declines when `_library_showing()` is false,
+  `force_window(True)` leaves a playing video alone (the menu opens over
+  it), and the browser's `enter_browse` stops if a yield landed while its
+  controller call waited. It also reads the gateway's decline as a value
+  (`on_browse_enter` returns False): a yield that landed while the app was
+  still minimized was a no-op, so only the value says the film won. Both
+  are needed -- the value is decided when the gateway gets `_lock`, the
+  yield check sees a playstate that lands after the gateway accepted.
+- **A failed build terminates the mpv it made and re-raises** -- to the
+  builder and to every caller that was waiting on it; none builds another.
+  On a re-open a build fails when mpv cannot be built or driven: what is
+  left unguarded is construction, the pristine snapshot read,
+  `_load_classic_osc`, `_bind_mpv_handlers` and `_publish_mpv`. The shim's
+  optional setup is guarded and a failure there is tolerated (`OSDMenu` and
+  `SyncPlayManager` are built on first launch only, unguarded; first launch
+  is below). `_reopen_mpv` records the failure, not the step that failed.
+- **A failed re-open shuts the application down** -- orderly and logged,
+  through `on_reopen_failed`, which `main` wires to the same `halt` SIGTERM
+  sets, in every UI mode. Every UI goes through mpv, so without one the app
+  is a cast slot and a tray icon that cannot show anything ([iw]: "If MPV
+  fails to relaunch it should probably terminate the application"). No retry
+  is added: jsonipc's launch already retries inside construction. Nothing
+  builds another: a request after the failure is refused. First launch is
+  not a re-open and does not go through `on_reopen_failed`: any build
+  failure raises out of `PlayerManager()` at import, a mid-build shutdown
+  included (a failed build, below), as a construct failure always has. This is
+  about mpv failing to *create*, not a playback failure.
+- **A window closed during a re-open is a close, not a failed build.** Once
+  the handlers are bound it arrives as `CLOSE_WIN`, which is queued and runs
+  after the build; mpv does not shut down.
+- **A handle that shuts down mid-build is a failed build**, and its
+  terminate is the builder's: the shutdown handler only marks it, the
+  publish (`_publish_mpv`) finds the mark and raises, and `_abandon_build`
+  terminates it once nothing is writing to it any more. The handler is bound
+  to its own handle, so a replaced mpv's late shutdown cannot mark its
+  successor. The mark, the "still being built" handle and `_mpv_alive` sit
+  under `_LIFECYCLE_LOCK`, a leaf lock held only around reading and writing
+  them -- never across a terminate, a join, a property read or a thread
+  start, and never taking `_lock`. `_mpv_alive` is written only by
+  `_publish_mpv` and `_mark_mpv_dead`
+  (`tests/test_source_invariants.py:TestMpvAliveHasOneWriter`). This holds
+  for every re-open, the tray's and the menu's as well as a play's. One gap:
+  the instant before the handler is bound (do-not-fix F54).
+- **The previous mpv's terminate is joined before `_lock` is taken** on the
+  tray and menu paths. A play reaches `_reopen_mpv` already holding `_lock`
+  (`_play_media` is `@synchronous`), so its join happens under it, as it
+  always has.
+
+`_lock` is an RLock, so the builder's own thread is the one caller that would
+get past it; `_reopen_mpv` refuses that call rather than build recursively.
 
 ### Discovered capabilities must outlive the mpv they were discovered on
 
@@ -1095,8 +1247,22 @@ putting our queue into MPV's."
 Upstream thumbfast publishes `{width, height, scale_factor, disabled,
 available, socket, thumbnail, overlay_id}`. `socket` and `thumbnail` are
 artifacts of its second-mpv-instance design — an IPC socket and an output file
-— and the shim has neither, so it does not fake them. `scale_factor` *is*
-sent, always `1`: `width`/`height` already arrive pre-multiplied exactly as
-upstream sends them, so nothing needs it, but an OSC that divides by it to
-recover a logical size gets an arithmetic error on `nil` rather than a
+— and the shim has neither, so it does not fake them. `scale_factor` is the factor
+the frame is drawn at (`thumbnail_scale`, or the display's) with
+`width`/`height` already multiplied by it, which is what upstream's means too:
+its `scale_factor` is the `dw`/`dh` enlargement. It is sent even at `1`, since
+an OSC that divides by it gets an arithmetic error on `nil` rather than a
 thumbnail.
+
+### `thumbfast-render` is not implemented; `shim-thumbfast-render` is
+
+Upstream lets an OSC draw the frame itself: it asks with empty `x`/`y` and its
+script name, and is sent a `thumbfast-render` naming a file that holds **one**
+frame. The shim's file holds a window of them (`docs/artwork-pipeline.md` §11),
+so an OSC following that contract would draw the window's first frame for every
+position — and honouring it faithfully would mean writing a single-frame file
+per frame change. So the same request is answered with
+`shim-thumbfast-render {available, file, offset, frame_width, frame_height,
+width, height, scale_factor, overlay_id}`, once per frame, with
+`available: false` when the position is outside the loaded window. An OSC
+written for upstream never registers that message and simply gets nothing.

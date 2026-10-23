@@ -57,8 +57,10 @@ alpha and keeps the black Pillow left underneath, which is how a black-on-transp
 logo rendered as a solid black block.
 
 **The alpha then has to survive compositing.** `paste()` takes **one** mask, so
-`strips._paint_poster`'s rounded path multiplies the art's alpha into the corner
-clip rather than passing the clip alone.
+`strips._paint_poster`'s rounded paths multiply the art's alpha into the corner
+clip rather than passing the clip alone. That is *both* paths, cover and contain:
+contained art can reach the corners too, and anything painted edge to edge into a
+rounded tile goes through `_card_mask` (#777).
 
 ### Plating
 
@@ -549,6 +551,31 @@ to draw it at 214px (19 KB)**. Nothing inset there is wider than a 16:9 still, s
 `banner.poster_box` caps the width against the slot's own height
 (`MAX_INSET_ASPECT`) as well as against the banner's width.
 
+### 10.8 One decode entrance: `imageutil.decode`
+
+Every artwork and book image decodes through `imageutil.decode` — the thumbnail
+store, the epub painter and the cast screen — so three rules hold at all of them
+rather than at whichever site remembered:
+
+- **Bounded before it allocates.** The pixel count is read from the header and
+  refused above `MAX_DECODE_PIXELS` (40 M) before `load()`. Library requests are
+  `maxWidth` only (§9), and the server passes an original no wider than that
+  through untouched, so **height is unbounded**: a flat 12000×10000 PNG is ~370 KB
+  on the wire and ~950 MB decoded, on each of six workers. A JPEG asked for at a
+  box is `draft()`ed first, so a camera-sized photo still makes a tile; the epub
+  reader passes no box, because it caches originals.
+- **Upright.** EXIF orientation is applied, as mpv and jellyfin-web do.
+  `imageutil.oriented_size` is the header-only half, and the epub layout and the
+  comic reader size their boxes with it, so a rotated picture is laid out the
+  shape it is drawn.
+- **sRGB.** An embedded ICC profile is converted from (littlecms, which Pillow's
+  wheels and the Flatpak's sdist build both have); an sRGB-described profile is
+  skipped, and an unusable one leaves the pixels as they are.
+
+The thumbnail store persists a body only after `imageutil.decode` accepts it
+(`thumbnails._persist`), and `imageutil.decodes` is the offline art's gate:
+bytes that do not decode completely are never kept.
+
 ## 11. Trickplay: the seek-preview frames
 
 The seek bar's preview thumbnails do not go through the store above at all.
@@ -620,7 +647,7 @@ instead would be the same bytes off the network and a bigger file.
 
 ### 11.2 The message, and why `first` and `total` are on it
 
-    shim-trickplay-bif  <count> <interval_ms> <w> <h> <path> <first> <total>
+    shim-trickplay-bif  <count> <interval_ms> <w> <h> <path> <first> <total> <scale>
 
 One message, both consumers: `mpvtk/renderer.lua` for the in-window HUD and
 `thumbfast.lua` for the lua OSCs. Neither can be left out, because they read the
@@ -633,6 +660,15 @@ justifies, which is the read past the end of the file above. Outside
 `[first, first + count)` there is no frame: the bubble reserves the box and
 draws a placeholder, rather than drawing frame 0 under a timestamp from
 somewhere else in the film.
+
+`scale` is `thumbnail_scale`, or `auto`, and each consumer resolves `auto`
+against its own drawing: the renderer's UI scale, `display-hidpi-scale` for
+thumbfast. `shim-trickplay-chapters` carries the same argument last. The frames
+stay the size the server made them, in the file and in mpv's copy; overlay-add's
+`dw`/`dh` (mpv 0.38+, `4754bd54c7`) enlarge them on the GPU. **Both consumers
+probe `command-list` for those arguments and pass them only when the size
+actually changes**, because an older mpv rejects the whole command rather than
+ignoring what it does not know — a scaled preview there is no preview.
 
 ### 11.3 The request comes from the OSC, because only it knows where the pointer is
 
@@ -688,8 +724,19 @@ where neither can send `shim-trickplay-need` again — `renderer.lua` takes the
 `img_is_bif`. So one dropped tile mid-film meant chapter stills for the rest of
 the item, with Python still perfectly able to serve windows nothing would ever
 ask for. The fallback belongs to "this item has no trickplay at all", which is
-a different branch. A window that fails leaves the published one live and is
-retried by scrubbing.
+a different branch. A window that fails leaves the published one live.
+
+**Retried by scrubbing only when the failure was the network.** A tile that is
+the wrong size or does not decode (`bifdecode.BadTile`) comes back the same every
+time, and the renderer asks once per frame index outside the window, so retrying
+it downloaded the whole window again for every pointer movement across the bad
+region. Such a window is recorded (`TrickPlay._bad`, consulted by `_covers`) and
+logged once with the tile's actual and expected size; `docs/jellyfin-api-notes.md`
+("Trickplay: the server trusts tiles it did not make") has what produces one.
+
+`trickplay_fast_mode` loads the whole video in one file only while every frame
+starts within 2 GiB: overlay-add's `offset` is a 32-bit int in mpv and is
+refused above that, so a longer video at a large preview width is windowed.
 
 This is why `media.Video.get_hls_tile_images` raising rather than truncating is
 the right shape: an online tile failure aborts the window instead of publishing

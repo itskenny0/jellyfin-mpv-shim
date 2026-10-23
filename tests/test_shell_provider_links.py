@@ -438,7 +438,8 @@ class SeasonHeaderSpacingTest(unittest.TestCase):
     @staticmethod
     def _actions_gap(nodes):
         acts = sorted((n for n in nodes
-                       if n.get("id") in ("se-nextup", "se-watched")),
+                       if n.get("id") in ("se-nextup", "se-play", "se-shuffle",
+                                          "se-watched")),
                       key=lambda n: n["x"])
         return round(acts[1]["x"] - (acts[0]["x"] + acts[0]["w"]))
 
@@ -506,6 +507,14 @@ class SeasonsQueryTest(unittest.TestCase):
         api = self._Api()
         self._source(api).get_seasons("srv1", "sh1")
         self.assertIn("ExternalUrls", api.params["Fields"])
+
+    def test_the_extras_and_trailer_gates_are_requested(self):
+        """The season page reads its counts here and nowhere else (#759)."""
+        api = self._Api()
+        self._source(api).get_seasons("srv1", "sh1")
+        for field in ("SpecialFeatureCount", "LocalTrailerCount",
+                      "RemoteTrailers"):
+            self.assertIn(field, api.params["Fields"].split(","))
 
     def test_the_stock_field_set_is_kept(self):
         """Added to, not replaced: the screen reads UserData, artwork tags

@@ -87,6 +87,27 @@ class UserInterface:
         except Exception:
             log.debug("could not raise the player window", exc_info=True)
 
+    def on_second_launch(self):
+        """The app was launched again (SingleInstance). Over a playing
+        video that means "show me the app", and the video IS the app then:
+        raise the window and leave the film alone [iw, 2026-09-27] --
+        entering browse brought the library up for a moment and the film's
+        next playstate took the window straight back. Otherwise, activate.
+        """
+        from ..player import playerManager
+
+        try:
+            watching = (playerManager.get_video() is not None
+                        and not playerManager._library_showing())
+        except Exception:
+            watching = False
+        if not watching:
+            return self.activate()
+        try:
+            playerManager.raise_window()
+        except Exception:
+            log.debug("could not raise the player window", exc_info=True)
+
     def _open_settings(self, tab):
         if self._browser is None:
             return
@@ -286,6 +307,7 @@ class UserInterface:
         self._app = app
         strips = (StripStore(mem_store=MemoryStore()) if app.in_process
                   else StripStore(cache_dir=cache_dir("mpvtk-browser-")))
+        app.scene_check = strips.dead_srcs
         # Artwork outlives the session: every entry is keyed by the server's
         # own image tag, so last week's poster is still this week's poster,
         # and a scratch directory meant re-fetching a whole library on every
@@ -307,6 +329,7 @@ class UserInterface:
         self._browser = browser
         playerManager.mpvtk_active = True
         playerManager.on_playstate = browser.on_playstate
+        playerManager.on_stopped_at = browser.on_stopped_at
         # Loading screen + failure/retry UI. Without these a failed start was
         # a blank window for the whole playback_timeout and then nothing.
         playerManager.on_load_start = browser.load.on_load_start
@@ -332,6 +355,10 @@ class UserInterface:
         # A server that was down at startup must appear once it answers,
         # rather than staying invisible until a manual retry or restart.
         clientManager.on_server_connected = self._on_server_connected
+        # And one that drops: the switcher reads connection state as it
+        # draws, so a redraw is all it takes. Unsubscribed, the entry kept
+        # reading as connected until something else repainted.
+        clientManager.on_servers_changed = browser.invalidate
         # Refresh download badges the moment the catalog changes, rather
         # than only when Settings -> Downloads is opened. The push hook has
         # always existed; the browser just never subscribed.
@@ -560,7 +587,7 @@ class UserInterface:
         return True
 
     def _run(self):
-        from ..player import _mpv_errors, bound_ipc_replies
+        from ..player import _mpv_errors
         # _attach sets both before it starts the thread this runs on, so
         # state the invariant rather than add a guard that would turn a
         # wiring bug into a loop that silently never starts.
@@ -569,13 +596,11 @@ class UserInterface:
         try:
             app.run(browser.build)
         except _mpv_errors:
-            # Not a crash: the window went away under us. This is also the
-            # earliest hard evidence that the IPC socket is dead, and the
-            # player is very likely mid-teardown on the action thread with
-            # a command whose reply will never arrive — so tighten the
-            # reply wait now rather than after it has already parked.
+            # Not a crash: the window went away under us. No reply bound
+            # here: the app may build a new mpv, and the bound is a global
+            # nothing restores. The quit path sets it (docs/mpv-backends.md
+            # section 1).
             log.info("mpvtk browser loop ended: mpv is gone")
-            bound_ipc_replies()
         except Exception:
             log.error("mpvtk browser loop crashed", exc_info=True)
         finally:
@@ -592,6 +617,11 @@ class UserInterface:
         arbitrary moments mid-session. Resetting to Home threw the user out
         of whatever they were reading every time a flaky server bounced."""
         if self._browser is None:
+            return
+        if getattr(self._browser, "offline_chosen", False):
+            # The person dropped to offline; a server bouncing back is not
+            # them asking to leave it. Picking the server is.
+            self._browser.invalidate()
             return
         try:
             source = PlayerGateway().rebuild_source()

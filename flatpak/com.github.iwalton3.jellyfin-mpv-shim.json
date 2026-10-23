@@ -1,7 +1,7 @@
 {
     "app-id": "com.github.iwalton3.jellyfin-mpv-shim",
     "runtime": "org.gnome.Platform",
-    "runtime-version": "50",
+    "runtime-version": "51",
     "sdk": "org.gnome.Sdk",
     "command": "jellyfin-mpv-shim",
     "finish-args": [
@@ -254,7 +254,7 @@
         },
         "shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json",
         {
-            "//": "Pillow is installed from its SDIST below, and it enables Raqm -- bidi reorder, Arabic joining and GPOS kerning -- only if it finds libraqm at BUILD time. org.gnome.Sdk 50 ships harfbuzz, fribidi and freetype but NO raqm, and Pillow's build says nothing when it is absent: it just produces a _imagingft with no Raqm support, and every baked string is then laid out with Layout.BASIC. Measured on the shipped 3.0.0 Flatpak: right-to-left text unjoined and unreordered, and nothing kerned anywhere -- which mpvtk.metrics then feeds to every ellipsize and wrap decision. MUST stay ahead of the module that pip-installs the app.",
+            "//": "Pillow is installed from its SDIST below, and it enables Raqm -- bidi reorder, Arabic joining and GPOS kerning -- only if it finds libraqm at BUILD time. org.gnome.Sdk 50 and 51 ship harfbuzz, fribidi and freetype but NO raqm, and Pillow's build says nothing when it is absent: it just produces a _imagingft with no Raqm support, and every baked string is then laid out with Layout.BASIC. Measured on the shipped 3.0.0 Flatpak: right-to-left text unjoined and unreordered, and nothing kerned anywhere -- which mpvtk.metrics then feeds to every ellipsize and wrap decision. MUST stay ahead of the module that pip-installs the app.",
             "name": "libraqm",
             "buildsystem": "meson",
             "config-opts": [

@@ -160,6 +160,54 @@ def is_local_domain(client: "JellyfinClient_type"):
         return False
 
 
+def resolved_host_is_private(address):
+    """Does ``address`` resolve to an address on this machine's own network?
+
+    ``True``/``False``, or ``None`` when the name could not be resolved at
+    all -- three answers, because "we asked and it is remote" and "we could
+    not ask" want different fallbacks.
+
+    **This is the half of `is_local_domain` that a name lookup can settle**,
+    and it is the half that matters for split-horizon DNS: a self-hoster's
+    own domain resolves to a LAN address at home and a public one away, so
+    nothing about the spelling of the URL can answer it. `is_local_domain`
+    goes further -- hairpin NAT, and an IPv6 fallback that asks the server
+    -- because it is deciding a *bitrate*, where being wrong costs a
+    transcode. Callers who only want to describe the connection should stop
+    here rather than make an outbound request to a third party.
+
+    **Blocking, and there is no bounding it** -- ``getaddrinfo`` takes no
+    timeout, and ``socket.setdefaulttimeout`` does not reach it on glibc. It
+    would also be the wrong tool: that setting is process-global, so bracketing
+    this call with it hands an unasked-for timeout to every socket any other
+    thread opens in the window, and connects run several at a time here. So
+    call this from somewhere already waiting on the network -- never from the
+    render path.
+    """
+    try:
+        host = urllib.parse.urlsplit(str(address or "")).hostname
+    except ValueError:
+        return None
+    if not host:
+        return None
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except Exception:
+        log.debug("Could not resolve %s", host, exc_info=True)
+        return None
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            continue
+        # Any private answer is enough. A dual-stack name can hand back a
+        # public IPv6 address and a LAN IPv4 one, and the connection we are
+        # describing may have used either.
+        if ip.is_private:
+            return True
+    return False
+
+
 #: Ports a URL need not spell out. `https://h` and `https://h:443` are one
 #: origin to a browser and to Jellyfin, and comparing raw ports made them two
 #: -- so a sidecar on our own server, written with its port, was classified as
@@ -207,10 +255,38 @@ def plex_color_to_mpv(color: str):
     return "#FF" + color.upper()[1:]
 
 
+#: Codecs the server can hand over as an image subtitle sidecar.
+IMAGE_SUBTITLE_CODECS = ("pgssub", "dvdsub")
+
+
+def answering_server(client) -> dict:
+    """The server dict the last connect filled in, or ``{}``.
+
+    The apiclient rewrites ``Id``, ``Name`` and ``Version`` from
+    ``/System/Info/Public`` on every connect, before any login.
+    """
+    try:
+        return (client.auth.credentials.get_credentials()
+                .get("Servers") or [{}])[0]
+    except Exception:
+        log.debug("could not read the server that answered", exc_info=True)
+        return {}
+
+
+def _server_major(version: Optional[str]) -> int:
+    """The server's major version, or 0 when it cannot be told."""
+    try:
+        return int(str(version).split(".")[0])
+    except ValueError:
+        return 0
+
+
 def get_profile(
     is_remote: bool = False,
     video_bitrate: Optional[int] = None,
     force_transcode: bool = False,
+    server_version: Optional[str] = None,
+    image_sidecars: bool = True,
 ):
     if video_bitrate is None:
         if is_remote:
@@ -287,13 +363,32 @@ def get_profile(
             {"Format": "ssa", "Method": "External"},
             {"Format": "smi", "Method": "Embed"},
             {"Format": "smi", "Method": "External"},
-            # Jellyfin currently refuses to serve these subtitle types as external.
+            # An external .sup is served raw from 10.10 on; without this the
+            # server burns it in (#811). Embed never applies to a sidecar.
+            {"Format": "pgssub", "Method": "External"},
             {"Format": "pgssub", "Method": "Embed"},
             {"Format": "dvdsub", "Method": "Embed"},
             {"Format": "dvbsub", "Method": "Embed"},
             {"Format": "pgs", "Method": "Embed"},
         ],
     }
+
+    # VobSub as an .mks sidecar is a 12.0 route. 10.x ignores Container, so
+    # this entry would turn VobSub .mks and .idx/.sub -- both working burn-ins
+    # there -- into sidecar urls that answer 404 and 400 (measured, 10.11.11).
+    # Unknown counts as old: a wrong "old" costs a transcode, a wrong "new"
+    # costs the subtitles.
+    if _server_major(server_version) >= 12:
+        profile["SubtitleProfiles"].append(
+            {"Format": "dvdsub", "Method": "External", "Container": "mks"})
+
+    # The same entries also let a transcode extract an EMBEDDED image track;
+    # a profile cannot tell the two apart (Video._declines_extraction).
+    if not image_sidecars:
+        profile["SubtitleProfiles"] = [
+            p for p in profile["SubtitleProfiles"]
+            if not (p["Method"] == "External"
+                    and p["Format"] in IMAGE_SUBTITLE_CODECS)]
 
     if settings.transcode_hi10p:
         profile["CodecProfiles"].append(
